@@ -122,6 +122,28 @@ struct CompletedSet: Record {
     var repetitions: Int?
 }
 
+struct WorkoutDayProgress: Hashable {
+    let totalExercises: Int
+    let completedExercises: Int
+    let totalSets: Int
+    let completedSets: Int
+
+    var remainingExercises: Int { totalExercises - completedExercises }
+    var remainingSets: Int { totalSets - completedSets }
+    var fraction: Double { totalSets == 0 ? 0 : Double(completedSets) / Double(totalSets) }
+
+    init(day: WorkoutDay, sets: [CompletedSet] = []) {
+        let byExercise = Dictionary(grouping: sets, by: \.item)
+        totalExercises = day.items.count
+        totalSets = day.items.reduce(0) { $0 + $1.sets }
+        let counts = day.items.map { exercise in
+            Set((byExercise[exercise.id] ?? []).map(\.number).filter { $0 > 0 && $0 <= exercise.sets }).count
+        }
+        completedSets = counts.reduce(0, +)
+        completedExercises = zip(day.items, counts).filter { $0.0.sets == $0.1 }.count
+    }
+}
+
 struct WeightRecord: Record {
     static let kind = "weight"
     var id = UUID()

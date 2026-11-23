@@ -24,6 +24,40 @@ final class FitnessTests: XCTestCase {
         XCTAssertTrue(plan.days[0].items.contains { $0.restSeconds == 105 })
     }
 
+    @MainActor func testDayProgressCountsPlannedSetsFromThisWorkout() throws {
+        let store = try makeStore()
+        let day = store.days[0]
+        let empty = WorkoutDayProgress(day: day)
+        XCTAssertEqual(empty.completedExercises, 0)
+        XCTAssertEqual(empty.remainingExercises, 11)
+        XCTAssertEqual(empty.remainingSets, 20)
+        let workout = try XCTUnwrap(store.startWorkout(day))
+        let first = day.items[0]
+        let main = try XCTUnwrap(day.items.first { $0.sets > 1 })
+        let records = [
+            CompletedSet(session: workout.id, item: first.id, exercise: first.exerciseID, number: 1, repetitions: 120),
+            CompletedSet(session: workout.id, item: first.id, exercise: first.exerciseID, number: 2, repetitions: 60),
+            CompletedSet(session: workout.id, item: main.id, exercise: main.exerciseID, number: 1, repetitions: 10),
+            CompletedSet(session: UUID(), item: day.items[1].id, exercise: day.items[1].exerciseID, number: 1, repetitions: 30)
+        ]
+        XCTAssertTrue(store.writeAll(records))
+        let partial = WorkoutDayProgress(day: day, sets: store.sets(for: workout))
+        XCTAssertEqual(partial.completedExercises, 1)
+        XCTAssertEqual(partial.remainingExercises, 10)
+        XCTAssertEqual(partial.completedSets, 2)
+        XCTAssertEqual(partial.remainingSets, 18)
+        XCTAssertEqual(partial.fraction, 0.1, accuracy: 0.001)
+        let planned = day.items.flatMap { exercise in
+            (1...exercise.sets).map {
+                CompletedSet(session: workout.id, item: exercise.id, exercise: exercise.exerciseID, number: $0, repetitions: 10)
+            }
+        }
+        let finished = WorkoutDayProgress(day: day, sets: planned)
+        XCTAssertEqual(finished.remainingSets, 0)
+        XCTAssertEqual(finished.remainingExercises, 0)
+        XCTAssertEqual(finished.fraction, 1)
+    }
+
     @MainActor func testRecordEditAndRestoreActiveWorkout() throws {
         let store = try makeStore()
         let day = store.days[0]

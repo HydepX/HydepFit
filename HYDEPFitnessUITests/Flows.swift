@@ -24,6 +24,7 @@ final class Flows: XCTestCase {
         app.buttons["К расписанию"].tap()
         app.buttons["planDay-1"].tap()
         XCTAssertTrue(app.staticTexts["11 упражнений"].exists)
+        checkDayProgress(app, exercises: 0, sets: 0)
         capture("02-План")
         app.buttons["startWorkout"].tap()
         XCTAssertTrue(app.staticTexts["Бег на месте"].waitForExistence(timeout: 5))
@@ -58,6 +59,8 @@ final class Flows: XCTestCase {
         reveal(save, in: app)
         save.tap()
         XCTAssertTrue(app.staticTexts["Круги руками"].waitForExistence(timeout: 5))
+        checkDayProgress(app, exercises: 1, sets: 1)
+        capture("16-Прогресс дня после подхода")
         let previous = app.buttons["previousExercise"]
         reveal(previous, in: app)
         previous.tap()
@@ -65,8 +68,9 @@ final class Flows: XCTestCase {
         let edit = app.buttons["Изменить подход 1"]
         reveal(edit, in: app)
         edit.tap()
-        XCTAssertTrue(app.staticTexts["Подход 1"].waitForExistence(timeout: 5))
         let edited = app.textFields["editSetReps"]
+        XCTAssertTrue(edited.waitForExistence(timeout: 5))
+        capture("17-Редактирование подхода")
         replace(edited, from: "120", to: "130", in: app)
         reveal(app.buttons["Сохранить"], in: app)
         app.buttons["Сохранить"].tap()
@@ -79,6 +83,7 @@ final class Flows: XCTestCase {
         reveal(back, in: app, direction: .down)
         back.tap()
         XCTAssertTrue(app.buttons["startWorkout"].label.contains("Продолжить тренировку"))
+        checkDayProgress(app, exercises: 1, sets: 1)
         app.buttons["startWorkout"].tap()
         XCTAssertTrue(app.staticTexts["Бег на месте"].exists)
     }
@@ -115,6 +120,8 @@ final class Flows: XCTestCase {
         reveal(entry, in: app)
         XCTAssertTrue((entry.value as? String)?.contains("150 г") == true)
         entry.tap()
+        XCTAssertTrue(app.staticTexts["Изменить запись"].waitForExistence(timeout: 5))
+        capture("19-Редактирование записи питания")
         replace(grams, from: "150", to: "200", in: app)
         reveal(save, in: app)
         save.tap()
@@ -141,6 +148,7 @@ final class Flows: XCTestCase {
         reveal(save, in: app)
         save.tap()
         XCTAssertTrue(app.staticTexts["АВТОМАТИЧЕСКИЙ ОТДЫХ"].waitForExistence(timeout: 5))
+        checkDayProgress(app, exercises: 0, sets: 1)
         XCTAssertTrue((95...105).contains(seconds(app.staticTexts["restClock"].label)))
         app.buttons["pauseRest"].tap()
         capture("13-Автоматический отдых")
@@ -149,10 +157,12 @@ final class Flows: XCTestCase {
         for _ in 0..<7 { advanceExercise(app) }
 
         XCTAssertTrue(app.staticTexts["Тренировка завершена!"].waitForExistence(timeout: 5))
+        checkDayProgress(app, exercises: 0, sets: 1)
         capture("14-Завершение")
         app.buttons["К прогрессу"].tap()
         let history = app.buttons["workoutHistory-1"]
         reveal(history, in: app)
+        capture("28-Календарь и история занятий")
         history.tap()
         XCTAssertTrue(app.staticTexts["История подходов"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["1 подходов записано"].exists)
@@ -176,6 +186,10 @@ final class Flows: XCTestCase {
         reveal(logWeight, in: app)
         logWeight.tap()
         XCTAssertTrue(app.staticTexts["currentWeight"].label.contains("81 кг"))
+        let editWeight = app.buttons["Изменить вес 81 кг"]
+        reveal(editWeight, in: app)
+        editWeight.tap()
+        capturePanel("Изменить вес", image: "22-Редактирование веса", in: app)
 
         let waist = app.textFields["Талия, см"]
         reveal(waist, in: app)
@@ -187,6 +201,11 @@ final class Flows: XCTestCase {
         logMeasurements.tap()
         let saved = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Талия: 84 см")).firstMatch
         reveal(saved, in: app)
+        capture("27-Вес и замеры")
+        let editMeasurements = app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Изменить замеры за")).firstMatch
+        reveal(editMeasurements, in: app)
+        editMeasurements.tap()
+        capturePanel("Изменить замеры", image: "23-Редактирование замеров", in: app)
 
         app.buttons["tab-food"].tap()
         XCTAssertNotEqual(app.staticTexts["calorieGoal"].label, "—")
@@ -264,6 +283,7 @@ final class Flows: XCTestCase {
         app.buttons["addProduct"].tap()
         let name = app.textFields["Название"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
+        capture("20-Новый продукт")
         name.tap()
         name.typeText("Rice Snack")
         dismissKeyboard(app)
@@ -277,6 +297,8 @@ final class Flows: XCTestCase {
         save.tap()
         let saved = app.buttons["Изменить продукт: Rice Snack"].firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        saved.tap()
+        capturePanel("Изменить продукт", image: "21-Редактирование продукта", in: app)
         app.buttons["tab-food"].tap()
         app.buttons["addFood"].tap()
         let search = app.textFields["Поиск продукта"]
@@ -284,6 +306,46 @@ final class Flows: XCTestCase {
         search.tap()
         search.typeText("rice snack")
         XCTAssertTrue(app.buttons["Rice Snack"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testPresentationPanelsForDayOneAndSettings() {
+        let app = launch()
+        app.buttons["planDay-1"].tap()
+        let plan = app.buttons["Изменить план"]
+        reveal(plan, in: app)
+        plan.tap()
+        capturePanel("План дня", image: "18-Редактирование плана", in: app)
+
+        app.buttons["tab-settings"].tap()
+        let time = app.buttons["Время напоминания"]
+        reveal(time, in: app)
+        time.tap()
+        capturePanel("Время напоминания", image: "24-Время напоминания", in: app)
+
+        let goals = app.buttons["Дневные цели БЖУ →"]
+        reveal(goals, in: app)
+        goals.tap()
+        capturePanel("Дневные цели БЖУ", image: "25-Цели БЖУ", in: app)
+
+        let backup = app.buttons["Что сохраняется в копии →"]
+        reveal(backup, in: app)
+        backup.tap()
+        capturePanel("Полная резервная копия", image: "26-Резервная копия", in: app)
+    }
+
+    @MainActor private func checkDayProgress(_ app: XCUIApplication, exercises: Int, sets: Int, file: StaticString = #filePath, line: UInt = #line) {
+        let done = app.staticTexts["workoutCompleted"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertEqual(done.label, "Выполнено: \(exercises) упражнений, \(sets) подходов", file: file, line: line)
+        XCTAssertEqual(app.staticTexts["workoutRemaining"].label, "Осталось: \(11-exercises) упражнений, \(20-sets) подходов", file: file, line: line)
+    }
+
+    @MainActor private func capturePanel(_ title: String, image: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5), file: file, line: line)
+        capture(image)
+        let close = app.buttons["Закрыть окно"]
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), file: file, line: line)
     }
 
     private enum Swipe { case up, down }

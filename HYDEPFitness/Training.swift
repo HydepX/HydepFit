@@ -6,7 +6,7 @@ struct TrainingView: View {
     @State private var route: Route
 
     private enum Route: Hashable {
-        case schedule, day(Int), exercise, complete(Int, endedEarly: Bool)
+        case schedule, day(Int), exercise, complete(Int, endedEarly: Bool, WorkoutDayProgress)
     }
 
     init(store: FitnessStore, resumeOnLaunch: Bool, showProgress: @escaping () -> Void) {
@@ -28,13 +28,16 @@ struct TrainingView: View {
                 if let active = store.active {
                     ActiveWorkout(
                         store: store, workout: active, close: { route = .day(active.day.id) },
-                        didFinish: { route = .complete($0.day.id, endedEarly: $0.endedEarly == true) }
+                        didFinish: { finished in
+                            let result = WorkoutDayProgress(day: finished.day, sets: store.sets(for: finished))
+                            route = .complete(finished.day.id, endedEarly: finished.endedEarly == true, result)
+                        }
                     )
                 } else {
                     WorkoutSchedule(store: store, resume: { route = .exercise }, select: { route = .day($0) })
                 }
-            case .complete(let number, let endedEarly):
-                WorkoutComplete(day: number, endedEarly: endedEarly, progress: showProgress, schedule: { route = .schedule })
+            case .complete(let number, let endedEarly, let result):
+                WorkoutComplete(day: number, endedEarly: endedEarly, result: result, progress: showProgress, schedule: { route = .schedule })
             }
         }
         .id(route)
@@ -150,7 +153,8 @@ private struct DayDetail: View {
                     .foregroundStyle(FitnessTheme.heroText)
                     .fixedSize(horizontal: false, vertical: true)
                 if day.canStart {
-                    startActions.padding(.top, 24)
+                    dayProgress.padding(.top, 18)
+                    startActions.padding(.top, 16)
                 }
             }
             if day.canStart {
@@ -188,6 +192,16 @@ private struct DayDetail: View {
     private var blocks: [String] {
         var seen = Set<String>()
         return day.items.map(\.block).filter { seen.insert($0).inserted }
+    }
+
+    private var dayProgress: some View {
+        let active = store.active
+        let session = active?.day.id == day.id ? active : store.all(WorkoutSession.self)
+            .filter { $0.day.id == day.id && $0.finished != nil }
+            .max { ($0.finished ?? $0.started) < ($1.finished ?? $1.started) }
+        let progress = session.map { WorkoutDayProgress(day: $0.day, sets: store.sets(for: $0)) }
+            ?? WorkoutDayProgress(day: day)
+        return WorkoutDayProgressView(progress: progress, title: session?.finished == nil ? "ПРОГРЕСС ДНЯ" : "ПОСЛЕДНЯЯ ТРЕНИРОВКА", overHero: true)
     }
 
     @ViewBuilder private var startActions: some View {
@@ -274,6 +288,7 @@ private struct WorkoutComplete: View {
     @Environment(\.fitnessTheme) private var theme
     let day: Int
     let endedEarly: Bool
+    let result: WorkoutDayProgress
     let progress: () -> Void
     let schedule: () -> Void
 
@@ -284,10 +299,12 @@ private struct WorkoutComplete: View {
                 FitnessTitle(endedEarly ? "Тренировка сохранена" : "Тренировка завершена!")
                     .multilineTextAlignment(.center).padding(.top, 16)
                 Text("День \(day) добавлен в историю").foregroundStyle(theme.softText).padding(.top, 12)
+                FitnessCard { WorkoutDayProgressView(progress: result) }
+                    .padding(.top, 22)
                 FitnessButton("К прогрессу", appearance: .primary, wide: true, action: progress).padding(.top, 26)
                 FitnessButton("К расписанию", wide: true, action: schedule).padding(.top, 14)
             }
-            .padding(.top, 110)
+            .padding(.top, 62)
         }
     }
 }

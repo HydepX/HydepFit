@@ -56,7 +56,8 @@ private struct ExerciseScreen: View {
 
     var body: some View {
         let details = store.plan.exercises.first { $0.id == item.exerciseID }
-        let sets = store.sets(for: workout, item: item.id)
+        let daySets = store.sets(for: workout)
+        let sets = daySets.filter { $0.item == item.id }
         let final = workout.index == workout.day.items.count - 1
         FitnessScroll {
             HStack {
@@ -66,6 +67,9 @@ private struct ExerciseScreen: View {
                 Spacer()
                 FitnessPill(item.block)
             }
+
+            WorkoutDayProgressView(progress: WorkoutDayProgress(day: workout.day, sets: daySets))
+                .padding(.top, 12)
 
             ExercisePicture(media: details?.animation, animated: true)
                 .frame(height: 310)
@@ -195,12 +199,15 @@ private struct RestScreen: View {
     let expire: () -> Void
 
     var body: some View {
+        let daySets = store.sets(for: workout)
         FitnessScroll {
             HStack {
                 FitnessBack(close: true, label: "Закончить отдых", action: skip)
                 Spacer()
                 FitnessPill("Восстановление")
             }
+            WorkoutDayProgressView(progress: WorkoutDayProgress(day: workout.day, sets: daySets))
+                .padding(.top, 12)
             VStack(spacing: 0) {
                 FitnessEyebrow(workout.manualRest == true ? "ОТДЫХ МЕЖДУ ПОДХОДАМИ" : "АВТОМАТИЧЕСКИЙ ОТДЫХ")
                 Text("Отдыхай").fitnessFont(28, weight: .bold)
@@ -229,15 +236,16 @@ private struct RestScreen: View {
                 .padding(.top, 14)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 35)
+            .padding(.vertical, 24)
             if let upcoming = workout.exercise {
+                let sets = daySets.filter { $0.item == upcoming.id }
                 let sameExercise = workout.restPreviousIndex == workout.index || workout.manualRest == true ||
-                    (workout.restPreviousIndex == nil && !store.sets(for: workout, item: upcoming.id).isEmpty)
+                    (workout.restPreviousIndex == nil && !sets.isEmpty)
                 FitnessCard {
                     FitnessEyebrow(sameExercise ? "СЛЕДУЮЩИЙ ПОДХОД" : "СЛЕДУЮЩЕЕ УПРАЖНЕНИЕ")
                     Text(upcoming.name).fitnessFont(22, weight: .bold).padding(.vertical, 14)
                     if sameExercise {
-                        WorkoutSetList(item: upcoming, sets: store.sets(for: workout, item: upcoming.id))
+                        WorkoutSetList(item: upcoming, sets: sets)
                     } else {
                         HStack {
                             FitnessPill(upcoming.reps)

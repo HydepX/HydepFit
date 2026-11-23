@@ -463,6 +463,8 @@ private struct WorkoutHistory: View {
                     .fitnessFont(22, weight: .bold)
                     .padding(.vertical, 10)
                 Text("\(sets.count) подходов записано").bold()
+                WorkoutDayProgressView(progress: WorkoutDayProgress(day: workout.day, sets: sets))
+                    .padding(.top, 14)
             }
             LazyVStack(spacing: 12) {
                 ForEach(exercises) { exercise in
