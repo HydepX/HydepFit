@@ -209,7 +209,7 @@ struct ActiveWorkout: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text(item.block).foregroundStyle(.secondary)
             Text(item.name).font(.title.bold())
-            if let file = details?.media { ExerciseAnimation(file: file).frame(height: 220).accessibilityHidden(true) }
+            if let media = details?.animation { ExerciseAnimation(file: media.filename).frame(height: 220).accessibilityHidden(true) }
             Text("Подход \(history.count + 1) из \(item.sets) · \(item.reps)").font(.headline)
             Text("Рекомендуемый вес: \(item.weight)")
             if let instruction = item.instruction { Text(instruction).foregroundStyle(.secondary) }

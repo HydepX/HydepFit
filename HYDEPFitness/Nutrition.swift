@@ -19,9 +19,9 @@ struct NutritionScreen: View {
                     ProgressView(value: min(calories / goal, 1)).accessibilityLabel("Доля дневной нормы")
                 }
                 if store.settings.macros {
-                    macro("Белки", entries.map { $0.portion($0.product.protein) })
-                    macro("Жиры", entries.map { $0.portion($0.product.fat) })
-                    macro("Углеводы", entries.map { $0.portion($0.product.carbs) })
+                    macro("Белки", entries.map { $0.portion($0.product.protein) }, goal: store.settings.proteinGoal)
+                    macro("Жиры", entries.map { $0.portion($0.product.fat) }, goal: store.settings.fatGoal)
+                    macro("Углеводы", entries.map { $0.portion($0.product.carbs) }, goal: store.settings.carbGoal)
                 }
             }
             Section {
@@ -49,11 +49,18 @@ struct NutritionScreen: View {
         return entries.map(\.meal).filter { seen.insert($0.id).inserted }
     }
 
-    private func macro(_ name: String, _ values: [Double?]) -> some View {
+    @ViewBuilder private func macro(_ name: String, _ values: [Double?], goal: Double?) -> some View {
         let known = values.compactMap { $0 }
-        let sum = known.reduce(0, +).formatted(.number.precision(.fractionLength(0...1)))
+        let amount = known.reduce(0, +)
+        let sum = amount.formatted(.number.precision(.fractionLength(0...1)))
         let label = known.isEmpty && !values.isEmpty ? "—" : "\(sum) г"
-        return LabeledContent(name, value: known.count < values.count && !known.isEmpty ? label + " · неполные данные" : label)
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent(name, value: known.count < values.count && !known.isEmpty ? label + " · неполные данные" : label)
+            if let goal, goal > 0, known.count == values.count {
+                ProgressView(value: min(amount / goal, 1))
+                    .accessibilityLabel("\(name) · цель \(goal.formatted()) г")
+            }
+        }
     }
 }
 

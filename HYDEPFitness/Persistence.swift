@@ -90,7 +90,8 @@ struct Backup: Codable {
                 let settings = try row.decode(AppSettings.self)
                 guard (0..<24).contains(settings.reminderHour), (500...10000).contains(settings.manualCalories),
                       !settings.meals.isEmpty, Set(settings.meals.map(\.id)).count == settings.meals.count,
-                      settings.meals.allSatisfy({ !$0.name.isEmpty }) else { throw StoreError.invalid }
+                      settings.meals.allSatisfy({ !$0.name.isEmpty }),
+                      [settings.proteinGoal, settings.fatGoal, settings.carbGoal].compactMap({ $0 }).allSatisfy({ (1...2000).contains($0) }) else { throw StoreError.invalid }
             case WeightRecord.kind:
                 guard try row.decode(WeightRecord.self).value > 0 else { throw StoreError.invalid }
             case BodyMeasurement.kind:

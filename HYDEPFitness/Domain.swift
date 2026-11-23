@@ -37,6 +37,21 @@ struct Exercise: Codable, Identifiable {
     var english: String
     var tip: String?
     var media: String?
+    var animation: ExerciseMedia? {
+        media.map { ExerciseMedia(exerciseID: id, filename: $0) }
+    }
+}
+
+struct ExerciseMedia: Identifiable {
+    var id: String { exerciseID }
+    var exerciseID: String
+    var filename: String
+}
+
+struct ExerciseSession: Identifiable {
+    var id: Int { prescription.id }
+    var prescription: ExercisePrescription
+    var sets: [CompletedSet]
 }
 
 protocol Record: Codable, Identifiable where ID == UUID {
@@ -120,6 +135,9 @@ struct AppSettings: Record {
     var accent = "Бирюзовый"
     var manual = false
     var manualCalories = 2000.0
+    var proteinGoal: Double?
+    var fatGoal: Double?
+    var carbGoal: Double?
     var reminder = false
     var reminderHour = 19
     var meals = ["Завтрак", "Обед", "Ужин", "Перекус"].map { MealType(name: $0) }

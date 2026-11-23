@@ -105,16 +105,19 @@ struct WorkoutHistory: View {
     @State private var edit: CompletedSet?
     var body: some View {
         List {
-            ForEach(workout.day.items) { item in
-                Section(item.name) {
-                    let sets = store.sets(for: workout, item: item.id)
-                    if sets.isEmpty { Text("Подходы не записаны").foregroundStyle(.secondary) }
-                    ForEach(sets) { set in Button(set.label) { edit = set } }
+            ForEach(exercises) { exercise in
+                Section(exercise.prescription.name) {
+                    if exercise.sets.isEmpty { Text("Подходы не записаны").foregroundStyle(.secondary) }
+                    ForEach(exercise.sets) { set in Button(set.label) { edit = set } }
                 }
             }
         }
         .navigationTitle("День \(workout.day.id)")
         .sheet(item: $edit) { SetEditor(store: store, set: $0) }
+    }
+    private var exercises: [ExerciseSession] {
+        let groups = Dictionary(grouping: store.sets(for: workout), by: \.item)
+        return workout.day.items.map { ExerciseSession(prescription: $0, sets: groups[$0.id] ?? []) }
     }
 }
 

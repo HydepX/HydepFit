@@ -35,6 +35,9 @@ struct SettingsScreen: View {
                     Stepper("\(Int(store.settings.manualCalories)) ккал", value: setting(\.manualCalories), in: 500...10000, step: 50)
                 }
                 Toggle("Показывать БЖУ", isOn: setting(\.macros))
+                if store.settings.macros {
+                    NavigationLink("Дневные цели БЖУ") { MacroGoals(store: store) }
+                }
                 Button("Приёмы пищи") { meals = true }
                 NavigationLink("Мои продукты и избранное") { ProductLibrary(store: store) }
             }
@@ -143,6 +146,38 @@ struct MealEditor: View {
                     }.disabled(meals.isEmpty || meals.contains { $0.name.trimmingCharacters(in: .whitespaces).isEmpty })
                 }
             }
+        }
+    }
+}
+
+struct MacroGoals: View {
+    let store: FitnessStore
+    @State private var protein = ""
+    @State private var fat = ""
+    @State private var carbs = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Form {
+            TextField("Белки, г", text: $protein).keyboardType(.decimalPad)
+            TextField("Жиры, г", text: $fat).keyboardType(.decimalPad)
+            TextField("Углеводы, г", text: $carbs).keyboardType(.decimalPad)
+        }
+        .navigationTitle("Дневные цели БЖУ")
+        .toolbar {
+            Button("Сохранить") {
+                var updated = store.settings
+                updated.proteinGoal = decimal(protein)
+                updated.fatGoal = decimal(fat)
+                updated.carbGoal = decimal(carbs)
+                if store.write(updated) { dismiss() }
+            }
+            .disabled([protein, fat, carbs].contains { !$0.isEmpty && !(1...2000).contains(decimal($0) ?? 0) })
+        }
+        .onAppear {
+            protein = store.settings.proteinGoal.map { String($0) } ?? ""
+            fat = store.settings.fatGoal.map { String($0) } ?? ""
+            carbs = store.settings.carbGoal.map { String($0) } ?? ""
         }
     }
 }
