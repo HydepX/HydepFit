@@ -1,0 +1,220 @@
+import Foundation
+import SwiftData
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum DataSchema: VersionedSchema {
+    static let versionIdentifier = Schema.Version(1, 0, 0)
+    static var models: [any PersistentModel.Type] { [StoredRecord.self] }
+
+    @Model final class StoredRecord {
+        @Attribute(.unique) var id: UUID
+        var kind: String
+        var payload: Data
+        init(id: UUID, kind: String, payload: Data) {
+            self.id = id
+            self.kind = kind
+            self.payload = payload
+        }
+    }
+}
+
+enum StoreMigration: SchemaMigrationPlan {
+    static var schemas: [any VersionedSchema.Type] { [DataSchema.self] }
+    static var stages: [MigrationStage] { [] }
+}
+
+struct Backup: Codable {
+    struct Row: Codable {
+        var id: UUID
+        var kind: String
+        var payload: Data
+        func decode<T: Record>(_ type: T.Type) throws -> T {
+            let record = try JSONDecoder().decode(T.self, from: payload)
+            guard record.id == id else { throw StoreError.invalid }
+            return record
+        }
+    }
+    var schemaVersion = 1
+    var createdAt = Date()
+    var appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+    var records: [Row]
+
+    static func read(_ data: Data) throws -> Backup {
+        guard data.count <= 50 * 1024 * 1024 else { throw StoreError.invalid }
+        let backup = try JSONDecoder().decode(Backup.self, from: data)
+        guard backup.schemaVersion == 1 else { throw StoreError.version }
+        try backup.validate()
+        return backup
+    }
+
+    func validate() throws {
+        guard Set(records.map(\.id)).count == records.count else { throw StoreError.invalid }
+        var sessions: [UUID: WorkoutSession] = [:]
+        var sets: [CompletedSet] = []
+        for row in records {
+            switch row.kind {
+            case WorkoutSession.kind:
+                let value = try row.decode(WorkoutSession.self)
+                guard (0...value.day.items.count).contains(value.index) else { throw StoreError.invalid }
+                sessions[row.id] = value
+            case CompletedSet.kind: sets.append(try row.decode(CompletedSet.self))
+            case UserProfile.kind: _ = try row.decode(UserProfile.self)
+            case AppSettings.kind: _ = try row.decode(AppSettings.self)
+            case WeightRecord.kind: _ = try row.decode(WeightRecord.self)
+            case BodyMeasurement.kind: _ = try row.decode(BodyMeasurement.self)
+            case FoodEntry.kind: _ = try row.decode(FoodEntry.self)
+            case CustomProduct.kind: _ = try row.decode(CustomProduct.self)
+            case Favorite.kind: _ = try row.decode(Favorite.self)
+            case DayOverride.kind: _ = try row.decode(DayOverride.self)
+            default: throw StoreError.invalid
+            }
+        }
+        guard records.filter({ $0.kind == UserProfile.kind }).count <= 1,
+              records.filter({ $0.kind == AppSettings.kind }).count <= 1,
+              sessions.values.filter({ $0.finished == nil }).count <= 1 else { throw StoreError.invalid }
+        var positions = Set<String>()
+        for set in sets {
+            guard let item = sessions[set.session]?.day.items.first(where: { $0.id == set.item }),
+                  item.exerciseID == set.exercise, (1...item.sets).contains(set.number),
+                  positions.insert("\(set.session)/\(set.item)/\(set.number)").inserted else { throw StoreError.invalid }
+        }
+    }
+}
+
+enum StoreError: LocalizedError {
+    case invalid, version, missingResource
+    var errorDescription: String? {
+        switch self {
+        case .invalid: "Данные повреждены или содержат некорректные связи."
+        case .version: "Эта версия резервной копии пока не поддерживается."
+        case .missingResource: "Не удалось загрузить программу тренировок."
+        }
+    }
+}
+
+struct BackupDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let contents = configuration.file.regularFileContents else { throw StoreError.invalid }
+        data = contents
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+@MainActor @Observable final class FitnessStore {
+    private let context: ModelContext
+    let plan: TrainingPlan
+    private var revision = 0
+    var error: String?
+    private var initialSettings = AppSettings()
+    private var initialProfile = UserProfile()
+
+    init(context: ModelContext, plan: TrainingPlan) {
+        self.context = context
+        self.plan = plan
+        context.autosaveEnabled = false
+    }
+    static func loadPlan() throws -> TrainingPlan {
+        guard let url = Bundle.main.url(forResource: "Program", withExtension: "json") else { throw StoreError.missingResource }
+        return try JSONDecoder().decode(TrainingPlan.self, from: Data(contentsOf: url))
+    }
+    var settings: AppSettings { all(AppSettings.self).first ?? initialSettings }
+    var profile: UserProfile { all(UserProfile.self).first ?? initialProfile }
+    var active: WorkoutSession? { all(WorkoutSession.self).first { $0.finished == nil } }
+    var days: [WorkoutDay] {
+        let changes = all(DayOverride.self)
+        return plan.days.map { day in changes.first { $0.day.id == day.id }?.day ?? day }
+    }
+    var products: [FoodProduct] {
+        let custom = all(CustomProduct.self).map(\.value)
+        return plan.foods.filter { original in !custom.contains { $0.id == original.id } } + custom
+    }
+    var calorieGoal: Double? {
+        if settings.manual { return settings.manualCalories }
+        let weight = all(WeightRecord.self).max { $0.date < $1.date }?.value
+        return profile.calories(weight: weight)
+    }
+
+    func all<T: Record>(_ type: T.Type) -> [T] {
+        _ = revision
+        do {
+            let kind = T.kind
+            let rows = try context.fetch(FetchDescriptor<DataSchema.StoredRecord>(predicate: #Predicate { $0.kind == kind }))
+            return try rows.map { try JSONDecoder().decode(type, from: $0.payload) }
+        } catch {
+            let message = error.localizedDescription
+            Task { self.error = message }
+            return []
+        }
+    }
+    private func upsert<T: Record>(_ value: T) throws {
+        let id = value.id
+        let payload = try JSONEncoder().encode(value)
+        let query = FetchDescriptor<DataSchema.StoredRecord>(predicate: #Predicate { $0.id == id })
+        if let row = try context.fetch(query).first {
+            row.kind = T.kind
+            row.payload = payload
+        } else {
+            context.insert(DataSchema.StoredRecord(id: id, kind: T.kind, payload: payload))
+        }
+    }
+    @discardableResult func write<T: Record>(_ value: T, set: CompletedSet? = nil) -> Bool {
+        transaction {
+            try upsert(value)
+            if let set { try upsert(set) }
+        }
+    }
+    func remove<T: Record>(_ value: T) {
+        _ = transaction {
+            let id = value.id
+            for row in try context.fetch(FetchDescriptor<DataSchema.StoredRecord>(predicate: #Predicate { $0.id == id })) {
+                context.delete(row)
+            }
+        }
+    }
+    @discardableResult private func transaction(_ changes: () throws -> Void) -> Bool {
+        do {
+            try changes()
+            try context.save()
+            revision += 1
+            return true
+        } catch {
+            context.rollback()
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+    func backup() throws -> Data {
+        let rows = try context.fetch(FetchDescriptor<DataSchema.StoredRecord>())
+        let archive = Backup(records: rows.map { .init(id: $0.id, kind: $0.kind, payload: $0.payload) })
+        try archive.validate()
+        return try JSONEncoder().encode(archive)
+    }
+    func restore(_ archive: Backup) {
+        transaction {
+            try archive.validate()
+            let safety = try backup()
+            let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            try safety.write(to: directory.appending(path: "HYDEP-before-restore-\(UUID()).json"), options: .atomic)
+            let incoming = Dictionary(uniqueKeysWithValues: archive.records.map { ($0.id, $0) })
+            let existing = try context.fetch(FetchDescriptor<DataSchema.StoredRecord>())
+            let existingIDs = Set(existing.map(\.id))
+            for row in existing {
+                if let replacement = incoming[row.id] {
+                    row.kind = replacement.kind
+                    row.payload = replacement.payload
+                } else {
+                    context.delete(row)
+                }
+            }
+            for row in archive.records where !existingIDs.contains(row.id) {
+                context.insert(DataSchema.StoredRecord(id: row.id, kind: row.kind, payload: row.payload))
+            }
+        }
+    }
+}
