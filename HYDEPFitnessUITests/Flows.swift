@@ -66,7 +66,7 @@ final class Flows: XCTestCase {
         reveal(edit, in: app)
         edit.tap()
         XCTAssertTrue(app.staticTexts["Подход 1"].waitForExistence(timeout: 5))
-        let edited = app.textFields["Время, сек"]
+        let edited = app.textFields["editSetReps"]
         replace(edited, from: "120", to: "130", in: app)
         reveal(app.buttons["Сохранить"], in: app)
         app.buttons["Сохранить"].tap()
@@ -123,6 +123,40 @@ final class Flows: XCTestCase {
         app.buttons["Удалить запись: Яблоко"].tap()
         app.alerts.buttons["Удалить"].tap()
         XCTAssertFalse(entry.exists)
+    }
+
+    @MainActor func testAutomaticRestAndWorkoutHistory() {
+        let app = launch()
+        app.buttons["planDay-1"].tap()
+        app.buttons["startWorkout"].tap()
+
+        for _ in 0..<4 { advanceExercise(app) }
+        XCTAssertEqual(app.staticTexts["exerciseName"].label, "Приседания с гантелью у груди")
+        let input = app.textFields["Повторения / секунды"]
+        reveal(input, in: app)
+        input.tap()
+        input.typeText("10")
+        dismissKeyboard(app)
+        let save = app.buttons["saveSet"]
+        reveal(save, in: app)
+        save.tap()
+        XCTAssertTrue(app.staticTexts["АВТОМАТИЧЕСКИЙ ОТДЫХ"].waitForExistence(timeout: 5))
+        XCTAssertTrue((95...105).contains(seconds(app.staticTexts["restClock"].label)))
+        app.buttons["pauseRest"].tap()
+        capture("13-Автоматический отдых")
+        app.buttons["skipRest"].tap()
+        XCTAssertEqual(app.staticTexts["exerciseName"].label, "Приседания с гантелью у груди")
+        for _ in 0..<7 { advanceExercise(app) }
+
+        XCTAssertTrue(app.staticTexts["Тренировка завершена!"].waitForExistence(timeout: 5))
+        capture("14-Завершение")
+        app.buttons["К прогрессу"].tap()
+        let history = app.buttons["workoutHistory-1"]
+        reveal(history, in: app)
+        history.tap()
+        XCTAssertTrue(app.staticTexts["История подходов"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 подходов записано"].exists)
+        capture("15-История подходов")
     }
 
     @MainActor func testProgressRecords() {
@@ -277,6 +311,18 @@ final class Flows: XCTestCase {
         if panelDone.isHittable { panelDone.tap() }
         else if done.isHittable { done.tap() }
         else if app.keyboards.firstMatch.exists { app.swipeDown(velocity: .slow) }
+    }
+
+    @MainActor private func advanceExercise(_ app: XCUIApplication) {
+        let next = app.buttons["nextExercise"]
+        reveal(next, in: app)
+        let final = next.label == "Завершить тренировку"
+        next.tap()
+        let confirmation = app.alerts.buttons[final ? "Завершить" : "Перейти дальше"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        confirmation.tap()
+        let skip = app.buttons["skipRest"]
+        if skip.exists { skip.tap() }
     }
 
     private func seconds(_ clock: String) -> Int {

@@ -343,6 +343,7 @@ struct SetEditor: View {
             FitnessGrid {
                 FitnessInput(title: "Вес гантели, кг", text: $kilograms, placeholder: "0", keyboard: .decimalPad)
                 FitnessInput(title: timed ? "Время, сек" : "Повторения / секунды", text: $repetitions, placeholder: "0", keyboard: .numberPad)
+                    .accessibilityIdentifier("editSetReps")
             }
             if let inputError { InlineError(inputError).padding(.top, 8) }
             FitnessButton("Сохранить", appearance: .primary, wide: true, action: save).padding(.top, 14)

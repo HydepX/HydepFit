@@ -28,4 +28,13 @@ assert all(food["english"] for food in plan["foods"])
 for path in (resources / "Sources").iterdir():
     with ZipFile(path) as archive:
         assert archive.testzip() is None, path.name
+        if path.name.startswith("Hydep_Fitness_v09"):
+            index = next(name for name in archive.namelist() if name.endswith("/index.html"))
+            html = archive.read(index).decode()
+            prototype = json.JSONDecoder().raw_decode(html.split("const DATA=", 1)[1])[0]
+            prototype_days = {row["day"]: row for row in prototype["plan"]}
+            for day in days:
+                if day["kind"].startswith("СИЛОВАЯ"):
+                    legacy_ids = [item["id"] for item in prototype_days[day["id"]]["items"]]
+                    assert [item["exerciseID"] for item in day["items"]] == legacy_ids, day["id"]
 print("Validated 30 days, 168 rows, 37 exercise media files, 35 products and 3 source archives.")

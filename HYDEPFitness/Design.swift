@@ -282,9 +282,51 @@ struct FitnessGrid<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 11, alignment: .topLeading),
-                                  count: typeSize.isAccessibilitySize ? 1 : 2),
-                  alignment: .leading, spacing: 10, content: content)
+        FitnessGridLayout(columns: typeSize.isAccessibilitySize ? 1 : 2).callAsFunction { content() }
+    }
+}
+
+/// Keeps form fields mounted when the keyboard shrinks the scroll viewport.
+private struct FitnessGridLayout: Layout {
+    let columns: Int
+    private let columnGap: CGFloat = 11
+    private let rowGap: CGFloat = 10
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let gaps = CGFloat(columns - 1) * columnGap
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? ideal * CGFloat(columns) + gaps
+        let heights = rowHeights(width: width, subviews: subviews)
+        return CGSize(width: width, height: heights.reduce(0, +) + CGFloat(max(0, heights.count - 1)) * rowGap)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let cellWidth = cellWidth(for: bounds.width)
+        let heights = rowHeights(width: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for (index, subview) in subviews.enumerated() {
+            let column = index % columns
+            let row = index / columns
+            subview.place(
+                at: CGPoint(x: bounds.minX + CGFloat(column) * (cellWidth + columnGap), y: y),
+                anchor: .topLeading, proposal: ProposedViewSize(width: cellWidth, height: nil)
+            )
+            if column == columns - 1 { y += heights[row] + rowGap }
+        }
+    }
+
+    private func cellWidth(for width: CGFloat) -> CGFloat {
+        max(0, (width - CGFloat(columns - 1) * columnGap) / CGFloat(columns))
+    }
+
+    private func rowHeights(width: CGFloat, subviews: Subviews) -> [CGFloat] {
+        var heights = Array(repeating: CGFloat.zero, count: (subviews.count + columns - 1) / columns)
+        let cell = ProposedViewSize(width: cellWidth(for: width), height: nil)
+        for (index, subview) in subviews.enumerated() {
+            let row = index / columns
+            heights[row] = max(heights[row], subview.sizeThatFits(cell).height)
+        }
+        return heights
     }
 }
 

@@ -63,7 +63,23 @@ jobs:
         if: always()
         run: |
           if test -d Fitness.xcresult; then
-            xcrun xcresulttool export attachments --path Fitness.xcresult --output-path VisualChecks
+            xcrun xcresulttool export attachments --path Fitness.xcresult --output-path "$RUNNER_TEMP/hydep-attachments"
+            python3 - <<'PY'
+          import json
+          import os
+          import re
+          import shutil
+          from pathlib import Path
+
+          attachments = Path(os.environ["RUNNER_TEMP"]) / "hydep-attachments"
+          screens = Path("VisualChecks")
+          for test in json.loads((attachments / "manifest.json").read_text()):
+              for entry in test["attachments"]:
+                  name = re.fullmatch(r"(\d{2}-[^_]+)_.*\.png", entry["suggestedHumanReadableName"])
+                  if name:
+                      screens.mkdir(exist_ok=True)
+                      shutil.copyfile(attachments / entry["exportedFileName"], screens / (name[1] + ".png"))
+          PY
           fi
       - uses: actions/upload-artifact@v4
         if: always()

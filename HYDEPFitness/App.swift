@@ -80,6 +80,15 @@ struct RootView: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            GeometryReader { geometry in
+                theme.background
+                    .frame(height: geometry.safeAreaInsets.top)
+                    .offset(y: -geometry.safeAreaInsets.top)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .font(.system(size: 15))
         .foregroundStyle(theme.text)
         .preferredColorScheme(settings.light ? .light : .dark)
