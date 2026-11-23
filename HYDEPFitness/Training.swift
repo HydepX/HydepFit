@@ -39,13 +39,30 @@ struct TrainingView: View {
                 ActiveWorkout(store: store, workout: active)
             } else {
                 List {
-                    Section("30 дней") {
+                    let completed = Set(store.all(WorkoutSession.self).filter { $0.finished != nil }.map { $0.day.id })
+                    let total = store.days.filter(\.canStart).count
+                    Section {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Программа на 30 дней").font(.title2.bold())
+                            Text("Силовые A / B / C · разминка · заминка").foregroundStyle(.secondary)
+                            ProgressView(value: Double(completed.count), total: Double(max(1, total)))
+                            Text("Завершено тренировок: \(completed.count) из \(total)").font(.subheadline)
+                        }.padding(.vertical, 8)
+                    }
+                    Section("Расписание") {
                         ForEach(store.days) { day in
                             NavigationLink {
                                 DayDetail(store: store, dayID: day.id)
                             } label: {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text("День \(day.id) · \(day.kind)").font(.headline)
+                                    HStack {
+                                        Text("День \(day.id) · \(day.kind)").font(.headline)
+                                        if completed.contains(day.id) {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundStyle(Color.accentColor)
+                                                .accessibilityLabel("Завершено")
+                                        }
+                                    }
                                     Text("Неделя \(day.week) · \(day.steps) шагов").foregroundStyle(.secondary)
                                 }
                             }

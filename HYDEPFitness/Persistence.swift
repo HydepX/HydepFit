@@ -36,7 +36,7 @@ struct Backup: Codable {
         }
     }
     static let currentVersion = 2
-    var schemaVersion = currentVersion
+    var schemaVersion = Backup.currentVersion
     var createdAt = Date()
     var appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
     var records: [Row]

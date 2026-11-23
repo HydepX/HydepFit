@@ -9,6 +9,7 @@ mkdir "$work/Payload"
 ditto "$app" "$work/Payload/HYDEPFitness.app"
 (
   cd "$work"
-  zip -q -r "$output" Payload
+  zip -q -r "$work/HYDEPFitness.ipa" Payload
 )
-python3 "$(dirname "$0")/validate_ipa.py" "$output"
+python3 "$(dirname "$0")/validate_ipa.py" "$work/HYDEPFitness.ipa"
+mv "$work/HYDEPFitness.ipa" "$output"

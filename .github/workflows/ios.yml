@@ -26,7 +26,6 @@ jobs:
       - name: Select an iPhone simulator
         id: simulator
         run: |
-          xcrun simctl list devices booted --json > /tmp/hydep-booted.json
           xcrun simctl list devices available --json > /tmp/hydep-simulators.json
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
