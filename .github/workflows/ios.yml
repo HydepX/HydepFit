@@ -30,10 +30,10 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           runtimes = json.load(open("/tmp/hydep-simulators.json"))["devices"]
-          phones = [d for runtime in sorted(runtimes, reverse=True) if ".iOS-" in runtime
-                    for d in runtimes[runtime] if d["name"].startswith("iPhone")]
-          assert phones, "No iPhone simulator available"
-          preferred = next((d for d in phones if d["name"] == "iPhone 15"), phones[0])
+          runtime = "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
+          phones = [device for device in runtimes.get(runtime, []) if device["name"].startswith("iPhone")]
+          assert phones, "An iOS 18.5 iPhone simulator is required for Xcode 16.4"
+          preferred = next((device for name in ("iPhone 15", "iPhone 16") for device in phones if device["name"] == name), phones[0])
           print("id=" + preferred["udid"])
           PY
       - name: Build and run XCTest and XCUITest
@@ -43,6 +43,16 @@ jobs:
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' \
             -parallel-testing-enabled NO -resultBundlePath Fitness.xcresult \
             CODE_SIGNING_ALLOWED=NO | tee xcodebuild.log
+      - name: Collect app logs on test failure
+        if: failure() && steps.simulator.outputs.id != ''
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.id }}
+        run: |
+          xcrun simctl spawn "$SIMULATOR_ID" log show --last 10m \
+            --predicate 'process == "HYDEPFitness" OR eventMessage CONTAINS "com.hydepx.hydepfitness"' \
+            > simulator-app.log || true
+          mkdir -p crash-reports
+          find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'HYDEPFitness*.ips' -exec cp {} crash-reports/ \;
       - name: Test summary
         if: always()
         run: |
@@ -57,6 +67,8 @@ jobs:
             Fitness.xcresult
             xcodebuild.log
             test-summary.json
+            simulator-app.log
+            crash-reports/
 
   package:
     needs: test
