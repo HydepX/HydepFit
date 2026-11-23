@@ -3659,211 +3659,246 @@
       "id": "catalog-0",
       "name": "Гречка варёная",
       "category": "Крупы и гарниры",
-      "kcal": 110
+      "kcal": 110,
+      "english": "Cooked buckwheat"
     },
     {
       "id": "catalog-1",
       "name": "Рис варёный",
       "category": "Крупы и гарниры",
-      "kcal": 130
+      "kcal": 130,
+      "english": "Cooked rice"
     },
     {
       "id": "catalog-2",
       "name": "Овсяная каша на воде",
       "category": "Крупы и гарниры",
-      "kcal": 88
+      "kcal": 88,
+      "english": "Oatmeal"
     },
     {
       "id": "catalog-3",
       "name": "Макароны варёные",
       "category": "Крупы и гарниры",
-      "kcal": 150
+      "kcal": 150,
+      "english": "Cooked pasta"
     },
     {
       "id": "catalog-4",
       "name": "Картофель отварной",
       "category": "Овощи",
-      "kcal": 82
+      "kcal": 82,
+      "english": "Boiled potato"
     },
     {
       "id": "catalog-5",
       "name": "Огурец",
       "category": "Овощи",
-      "kcal": 15
+      "kcal": 15,
+      "english": "Cucumber"
     },
     {
       "id": "catalog-6",
       "name": "Помидор",
       "category": "Овощи",
-      "kcal": 20
+      "kcal": 20,
+      "english": "Tomato"
     },
     {
       "id": "catalog-7",
       "name": "Морковь",
       "category": "Овощи",
-      "kcal": 41
+      "kcal": 41,
+      "english": "Carrot"
     },
     {
       "id": "catalog-8",
       "name": "Яблоко",
       "category": "Фрукты и ягоды",
-      "kcal": 52
+      "kcal": 52,
+      "english": "Apple"
     },
     {
       "id": "catalog-9",
       "name": "Банан",
       "category": "Фрукты и ягоды",
-      "kcal": 89
+      "kcal": 89,
+      "english": "Banana"
     },
     {
       "id": "catalog-10",
       "name": "Апельсин",
       "category": "Фрукты и ягоды",
-      "kcal": 47
+      "kcal": 47,
+      "english": "Orange"
     },
     {
       "id": "catalog-11",
       "name": "Куриная грудка готовая",
       "category": "Мясо и птица",
-      "kcal": 165
+      "kcal": 165,
+      "english": "Cooked chicken breast"
     },
     {
       "id": "catalog-12",
       "name": "Говядина готовая",
       "category": "Мясо и птица",
-      "kcal": 220
+      "kcal": 220,
+      "english": "Cooked beef"
     },
     {
       "id": "catalog-13",
       "name": "Яйцо куриное",
       "category": "Яйца",
-      "kcal": 155
+      "kcal": 155,
+      "english": "Chicken egg"
     },
     {
       "id": "catalog-14",
       "name": "Лосось",
       "category": "Рыба и морепродукты",
-      "kcal": 208
+      "kcal": 208,
+      "english": "Salmon"
     },
     {
       "id": "catalog-15",
       "name": "Тунец в собственном соку",
       "category": "Рыба и морепродукты",
-      "kcal": 116
+      "kcal": 116,
+      "english": "Tuna in water"
     },
     {
       "id": "catalog-16",
       "name": "Молоко 2,5%",
       "category": "Молочные продукты",
-      "kcal": 52
+      "kcal": 52,
+      "english": "Milk 2.5%"
     },
     {
       "id": "catalog-17",
       "name": "Творог 5%",
       "category": "Молочные продукты",
-      "kcal": 121
+      "kcal": 121,
+      "english": "Cottage cheese 5%"
     },
     {
       "id": "catalog-18",
       "name": "Йогурт натуральный",
       "category": "Молочные продукты",
-      "kcal": 65
+      "kcal": 65,
+      "english": "Plain yogurt"
     },
     {
       "id": "catalog-19",
       "name": "Сыр твёрдый",
       "category": "Молочные продукты",
-      "kcal": 350
+      "kcal": 350,
+      "english": "Hard cheese"
     },
     {
       "id": "catalog-20",
       "name": "Хлеб пшеничный",
       "category": "Хлеб и выпечка",
-      "kcal": 265
+      "kcal": 265,
+      "english": "Wheat bread"
     },
     {
       "id": "catalog-21",
       "name": "Хлеб ржаной",
       "category": "Хлеб и выпечка",
-      "kcal": 210
+      "kcal": 210,
+      "english": "Rye bread"
     },
     {
       "id": "catalog-22",
       "name": "Шоколад молочный",
       "category": "Сладости",
-      "kcal": 535
+      "kcal": 535,
+      "english": "Milk chocolate"
     },
     {
       "id": "catalog-23",
       "name": "Печенье",
       "category": "Сладости",
-      "kcal": 450
+      "kcal": 450,
+      "english": "Cookies"
     },
     {
       "id": "catalog-24",
       "name": "Мороженое",
       "category": "Сладости",
-      "kcal": 207
+      "kcal": 207,
+      "english": "Ice cream"
     },
     {
       "id": "catalog-25",
       "name": "Чипсы",
       "category": "Снеки",
-      "kcal": 530
+      "kcal": 530,
+      "english": "Potato chips"
     },
     {
       "id": "catalog-26",
       "name": "Орехи грецкие",
       "category": "Орехи и семена",
-      "kcal": 654
+      "kcal": 654,
+      "english": "Walnuts"
     },
     {
       "id": "catalog-27",
       "name": "Кофе без сахара",
       "category": "Напитки",
-      "kcal": 2
+      "kcal": 2,
+      "english": "Unsweetened coffee"
     },
     {
       "id": "catalog-28",
       "name": "Чай без сахара",
       "category": "Напитки",
-      "kcal": 1
+      "kcal": 1,
+      "english": "Unsweetened tea"
     },
     {
       "id": "catalog-29",
       "name": "Сок апельсиновый",
       "category": "Напитки",
-      "kcal": 45
+      "kcal": 45,
+      "english": "Orange juice"
     },
     {
       "id": "catalog-30",
       "name": "Майонез",
       "category": "Соусы",
-      "kcal": 627
+      "kcal": 627,
+      "english": "Mayonnaise"
     },
     {
       "id": "catalog-31",
       "name": "Борщ",
       "category": "Супы",
-      "kcal": 55
+      "kcal": 55,
+      "english": "Borscht"
     },
     {
       "id": "catalog-32",
       "name": "Куриный суп",
       "category": "Супы",
-      "kcal": 48
+      "kcal": 48,
+      "english": "Chicken soup"
     },
     {
       "id": "catalog-33",
       "name": "Пицца",
       "category": "Фастфуд",
-      "kcal": 266
+      "kcal": 266,
+      "english": "Pizza"
     },
     {
       "id": "catalog-34",
       "name": "Бургер",
       "category": "Фастфуд",
-      "kcal": 260
+      "kcal": 260,
+      "english": "Burger"
     }
   ],
   "guidance": [

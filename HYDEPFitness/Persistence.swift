@@ -48,6 +48,12 @@ struct Backup: Codable {
         return backup
     }
 
+    private static func validDay(_ day: WorkoutDay) -> Bool {
+        (1...30).contains(day.id) && !day.items.isEmpty &&
+        Set(day.items.map(\.id)).count == day.items.count &&
+        day.items.allSatisfy { (1...20).contains($0.sets) && (0...600).contains($0.restSeconds) }
+    }
+
     func validate() throws {
         guard Set(records.map(\.id)).count == records.count else { throw StoreError.invalid }
         var sessions: [UUID: WorkoutSession] = [:]
@@ -56,7 +62,7 @@ struct Backup: Codable {
             switch row.kind {
             case WorkoutSession.kind:
                 let value = try row.decode(WorkoutSession.self)
-                guard (0...value.day.items.count).contains(value.index) else { throw StoreError.invalid }
+                guard Self.validDay(value.day), (0...value.day.items.count).contains(value.index) else { throw StoreError.invalid }
                 sessions[row.id] = value
             case CompletedSet.kind: sets.append(try row.decode(CompletedSet.self))
             case UserProfile.kind: _ = try row.decode(UserProfile.self)
@@ -66,7 +72,8 @@ struct Backup: Codable {
             case FoodEntry.kind: _ = try row.decode(FoodEntry.self)
             case CustomProduct.kind: _ = try row.decode(CustomProduct.self)
             case Favorite.kind: _ = try row.decode(Favorite.self)
-            case DayOverride.kind: _ = try row.decode(DayOverride.self)
+            case DayOverride.kind:
+                guard Self.validDay(try row.decode(DayOverride.self).day) else { throw StoreError.invalid }
             default: throw StoreError.invalid
             }
         }

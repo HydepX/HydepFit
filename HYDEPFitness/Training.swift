@@ -20,7 +20,7 @@ extension FitnessStore {
         var updated = current
         let last = number == item.sets
         if last { updated.index += 1 }
-        if item.restSeconds > 0, updated.index < current.day.items.count {
+        if item.restSeconds > 0 {
             updated.restUntil = now.addingTimeInterval(Double(item.restSeconds))
         } else if updated.index == current.day.items.count {
             updated.finished = now
@@ -235,6 +235,7 @@ struct ActiveWorkout: View {
               updated.restUntil != nil || updated.pausedRest != nil else { return }
         updated.restUntil = nil
         updated.pausedRest = nil
+        if updated.index == updated.day.items.count { updated.finished = .now }
         guard store.write(updated), feedback else { return }
         if store.settings.vibration { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         if store.settings.sounds,

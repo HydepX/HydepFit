@@ -17,6 +17,14 @@ ALIASES = {
     "C05": "Balasana-Child-Pose.gif",
     "C07": "Kneeling-Hip-Flexor-Stretch-1.webp",
 }
+ENGLISH_FOODS = (
+    "Cooked buckwheat", "Cooked rice", "Oatmeal", "Cooked pasta", "Boiled potato",
+    "Cucumber", "Tomato", "Carrot", "Apple", "Banana", "Orange", "Cooked chicken breast",
+    "Cooked beef", "Chicken egg", "Salmon", "Tuna in water", "Milk 2.5%", "Cottage cheese 5%",
+    "Plain yogurt", "Hard cheese", "Wheat bread", "Rye bread", "Milk chocolate", "Cookies",
+    "Ice cream", "Potato chips", "Walnuts", "Unsweetened coffee", "Unsweetened tea",
+    "Orange juice", "Mayonnaise", "Borscht", "Chicken soup", "Pizza", "Burger",
+)
 AMBIGUOUS = {
     "M09": "Анимация выпадов назад не подтверждает использование гантелей.",
     "M12": "Две версии «Птица-собака». Приоритет у имени из Excel.",
@@ -88,9 +96,10 @@ def main():
             day["items"].sort(key=lambda item: item["id"])
             assert len({item["id"] for item in day["items"]}) == len(day["items"])
         catalog = ast.literal_eval(html.split("const FOOD_CATALOG=", 1)[1].split("];", 1)[0] + "]")
+        assert len(catalog) == len(ENGLISH_FOODS)
         foods = []
         for number, (name, category, kcal, *macros) in enumerate(catalog):
-            foods.append(dict(id=f"catalog-{number}", name=name, category=category, kcal=kcal,
+            foods.append(dict(id=f"catalog-{number}", name=name, category=category, kcal=kcal, english=ENGLISH_FOODS[number],
                               **dict(zip(("protein", "fat", "carbs"), macros))))
         write_json(RES / "Program.json", dict(days=list(days.values()), exercises=exercises, foods=foods,
                                               guidance=[row[0] for row in plan_rows[1:10]]))
