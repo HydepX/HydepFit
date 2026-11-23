@@ -61,21 +61,23 @@ struct RootView: View {
         let theme = FitnessTheme(light: settings.light, accentName: settings.accent)
         ZStack(alignment: .bottom) {
             theme.background.ignoresSafeArea()
-            activeTab
-                .id(tabSelection)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if !keyboardVisible {
-                tabs(theme: theme)
-            } else {
-                HStack {
-                    Spacer()
-                    FitnessButton("Готово", compact: true, action: finishFitnessInput)
-                        .accessibilityIdentifier("keyboardDone")
+            VStack(spacing: 0) {
+                activeTab
+                    .id(tabSelection)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if !keyboardVisible {
+                    tabs(theme: theme)
+                } else {
+                    HStack {
+                        Spacer()
+                        FitnessButton("Готово", compact: true, action: finishFitnessInput)
+                            .accessibilityIdentifier("keyboardDone")
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 4)
+                    .background(theme.background)
+                    .frame(maxWidth: 480)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 4)
-                .background(theme.background)
-                .frame(maxWidth: 480)
             }
         }
         .font(.system(size: 15))

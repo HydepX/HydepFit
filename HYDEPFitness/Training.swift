@@ -166,7 +166,7 @@ private struct DayDetail: View {
             } else {
                 FitnessSectionTitle("Активность")
                 FitnessCard {
-                    Text("Цель · \(day.steps) шагов").bold().padding(.bottom, 5)
+                    Text("Цель · \(fitnessNumber(Double(day.steps), digits: 0)) шагов").bold().padding(.bottom, 5)
                     ForEach(day.items) { item in
                         FitnessNote([item.name, item.reps == "—" ? nil : item.reps, item.instruction]
                             .compactMap { $0 }.joined(separator: " · "))

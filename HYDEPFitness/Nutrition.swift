@@ -254,6 +254,7 @@ private struct FoodEditor: View {
                     .accessibilityIdentifier("foodSearch")
                 FitnessButton(onlyFavorites ? "★" : "☆") {
                     onlyFavorites.toggle()
+                    if selected != nil { selected = nil }
                 }
                 .accessibilityLabel("Только избранное")
                 .accessibilityAddTraits(onlyFavorites ? .isSelected : [])

@@ -6,6 +6,7 @@ struct SettingsScreen: View {
     let store: FitnessStore
     @State private var products = false
     @State private var panel: Panel?
+    @State private var exportAfterPanel = false
     @State private var exporting = false
     @State private var importing = false
     @State private var document: BackupDocument?
@@ -25,7 +26,7 @@ struct SettingsScreen: View {
                 overview
             }
         }
-        .sheet(item: $panel, content: presentedPanel)
+        .sheet(item: $panel, onDismiss: exportIfQueued, content: presentedPanel)
         .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: "hydep-full-backup") { result in
             if case .failure(let error) = result { store.error = error.localizedDescription }
         }
@@ -159,12 +160,14 @@ struct SettingsScreen: View {
     }
 
     private func closePanelAndExport() {
+        exportAfterPanel = true
         panel = nil
-        // Presentation of two system sheets must be serialized.
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            export()
-        }
+    }
+
+    private func exportIfQueued() {
+        guard exportAfterPanel else { return }
+        exportAfterPanel = false
+        export()
     }
 
     private func export() {

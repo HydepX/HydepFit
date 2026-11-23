@@ -151,9 +151,10 @@ private struct ProgressMetric: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value).fitnessFont(25, weight: .bold, tracking: -0.7)
-            FitnessNote(title)
+            Text(title).fitnessFont(12).foregroundStyle(theme.muted)
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 45, alignment: .leading)
         .padding(18)
         .background(theme.card, in: RoundedRectangle(cornerRadius: 20))
     }
@@ -260,13 +261,13 @@ private struct WeightTrend: View {
         Chart(Array(weights.enumerated()), id: \.element.id) { pair in
             let index = pair.offset
             let weight = pair.element
-            LineMark(x: .value("Запись", index), y: .value("Вес, кг", weight.value))
+            LineMark(x: .value("Запись", Double(index)), y: .value("Вес, кг", weight.value))
+                .foregroundStyle(theme.accent)
                 .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-            PointMark(x: .value("Запись", index), y: .value("Вес, кг", weight.value))
+            PointMark(x: .value("Запись", Double(index)), y: .value("Вес, кг", weight.value))
+                .foregroundStyle(theme.accent)
                 .symbolSize(38)
         }
-        .foregroundStyle(theme.accent)
-        .chartForegroundStyleScale(range: [theme.accent])
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .chartXScale(domain: -0.2...(Double(weights.count - 1) + 0.2))

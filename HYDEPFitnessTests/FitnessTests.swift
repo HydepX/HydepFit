@@ -48,6 +48,40 @@ final class FitnessTests: XCTestCase {
         XCTAssertEqual(restored.active?.restUntil, active.restUntil)
     }
 
+    @MainActor func testWorkoutControlsAndAdditionalSets() throws {
+        let store = try makeStore()
+        XCTAssertNil(store.startWorkout(store.days[1]))
+        let initial = try XCTUnwrap(store.startWorkout(store.days[0]))
+        let now = Date()
+        store.toggleWorkoutClock(initial, now: now)
+        let running = try XCTUnwrap(store.active)
+        store.toggleWorkoutClock(running, now: now.addingTimeInterval(12))
+        let paused = try XCTUnwrap(store.active)
+        XCTAssertEqual(paused.elapsed(at: now.addingTimeInterval(40)), 12, accuracy: 0.001)
+        store.resetWorkoutClock(paused)
+        XCTAssertEqual(store.active?.elapsed(at: now.addingTimeInterval(45)), 0)
+
+        store.startManualRest(initial, now: now)
+        let resting = try XCTUnwrap(store.active)
+        XCTAssertEqual(resting.remaining(at: now), 60, accuracy: 0.001)
+        XCTAssertNil(store.endWorkoutRest(resting, expired: true, now: now))
+        store.toggleWorkoutRest(resting, now: now.addingTimeInterval(10))
+        let pausedRest = try XCTUnwrap(store.active)
+        store.extendWorkoutRest(pausedRest, now: now.addingTimeInterval(20))
+        XCTAssertEqual(store.active?.pausedRest, 70)
+        XCTAssertEqual(store.endWorkoutRest(resting, expired: false, now: now)?.index, 0)
+
+        XCTAssertTrue(store.record(initial, kilograms: nil, repetitions: 120, now: now))
+        let next = try XCTUnwrap(store.active)
+        XCTAssertEqual(next.index, 1)
+        store.moveWorkout(next, by: -1, now: now)
+        XCTAssertTrue(store.record(initial, kilograms: nil, repetitions: 60, now: now))
+        XCTAssertEqual(store.sets(for: initial).map(\.number), [1, 2])
+        XCTAssertTrue(store.finishWorkout(initial, now: now)?.isCompleted == true)
+        XCTAssertNil(store.active)
+        XCTAssertNoThrow(try Backup.read(store.backup()))
+    }
+
     @MainActor func testProfilesFoodsAndMeasurements() throws {
         let store = try makeStore()
         let profile = UserProfile(height: 180, age: 30, male: true, activity: 1.2, deficit: 300)
@@ -75,6 +109,56 @@ final class FitnessTests: XCTestCase {
     func testMigrateVersionOneBackup() throws {
         let old = Backup(schemaVersion: 1, records: [])
         XCTAssertEqual(try Backup.read(JSONEncoder().encode(old)).schemaVersion, Backup.currentVersion)
+    }
+
+    @MainActor func testRestoreHTMLPrototypeBackup() throws {
+        let source = #"""
+        {
+            "app": "HYDEP Fitness", "schemaVersion": 1, "version": 8, "exportedAt": "2026-11-23T12:00:00.000Z",
+            "data": {
+                "done": {"1": "2026-11-21T19:00:00.000Z"},
+                "logs": {
+                    "1-0": {"sets": [{"weight": "", "reps": "120"}, {"weight": null, "reps": 50}]},
+                    "3-0": [{"weight": "", "reps": "115", "at": "2026-11-22T19:00:00.000Z"}],
+                    "5-0": {"weight": "", "reps": 100, "at": "2026-11-23T09:00:00.000Z"}
+                },
+                "weights": [{"date": "2026-11-23", "value": 81}],
+                "measurements": [{"date": "2026-11-23", "waist": 85, "neck": 37}],
+                "food": [{"date": "2026-11-23", "name": "Яблоко", "category": "Фрукты и ягоды", "meal": "Стандартный",
+                          "portion": 150, "kcal": 78, "protein": null}],
+                "profile": {"sex": "female", "age": 30, "height": 170, "activity": 1.375, "rate": 0.5, "goal": 75},
+                "settings": {"theme": "light", "accent": "#5a82e8", "reminderTime": "20:45",
+                             "calMode": "manual", "manualCal": 1800, "meals": ["Обед"]},
+                "customFoods": [{"name": "Домашний суп", "category": "Супы", "kcal": 55, "protein": 3}],
+                "favorites": ["Гречка варёная"]
+            }
+        }
+        """#
+        let store = try makeStore()
+        let backup = try Backup.read(Data(source.utf8), plan: store.plan)
+        XCTAssertTrue(store.restore(backup))
+        XCTAssertTrue(store.restore(backup))
+        let sessions = store.all(WorkoutSession.self)
+        XCTAssertEqual(sessions.count, 3)
+        XCTAssertEqual(sessions.filter(\.isCompleted).map(\.day.id), [1])
+        XCTAssertEqual(sessions.filter { $0.endedEarly == true }.map(\.day.id), [3])
+        XCTAssertEqual(store.active?.day.id, 5)
+        XCTAssertEqual(store.active?.index, 1)
+        XCTAssertEqual(store.all(CompletedSet.self).count, 4)
+        XCTAssertEqual(store.all(WeightRecord.self).first?.value, 81)
+        XCTAssertEqual(Set(store.all(BodyMeasurement.self).map(\.site)), Set(["Талия", "Шея"]))
+        let food = try XCTUnwrap(store.all(FoodEntry.self).first)
+        XCTAssertEqual(food.meal.name, "Стандартный")
+        XCTAssertEqual(food.portion(food.product.kcal), 78)
+        XCTAssertNil(food.product.protein)
+        XCTAssertEqual(store.settings.accent, "Синий")
+        XCTAssertEqual(store.settings.reminderMinute, 45)
+        XCTAssertEqual(store.calorieGoal, 1800)
+        XCTAssertEqual(store.all(Favorite.self).count, 1)
+        XCTAssertTrue(store.eraseAll())
+        XCTAssertNil(store.active)
+        XCTAssertTrue(store.all(FoodEntry.self).isEmpty)
+        XCTAssertFalse(store.settings.light)
     }
 
     func testRejectMalformedFutureAndOrphanedBackups() throws {

@@ -19,7 +19,7 @@ final class Flows: XCTestCase {
         capture("01-Расписание")
 
         app.buttons["planDay-2"].tap()
-        XCTAssertTrue(app.staticTexts["Цель · 6000 шагов"].exists)
+        XCTAssertTrue(app.staticTexts["Цель · 6000 шагов"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["startWorkout"].exists)
         app.buttons["К расписанию"].tap()
         app.buttons["planDay-1"].tap()
@@ -125,7 +125,7 @@ final class Flows: XCTestCase {
         XCTAssertFalse(entry.exists)
     }
 
-    @MainActor func testProgressRecordsAndSettings() {
+    @MainActor func testProgressRecords() {
         let app = launch()
         app.buttons["tab-progress"].tap()
         XCTAssertTrue(app.staticTexts["Мой прогресс"].waitForExistence(timeout: 5))
@@ -154,6 +154,12 @@ final class Flows: XCTestCase {
         let saved = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Талия: 84 см")).firstMatch
         reveal(saved, in: app)
 
+        app.buttons["tab-food"].tap()
+        XCTAssertNotEqual(app.staticTexts["calorieGoal"].label, "—")
+    }
+
+    @MainActor func testSettingsMealsFavoritesAndPrivacy() {
+        let app = launch()
         app.buttons["tab-settings"].tap()
         let sound = app.buttons["Звуковые сигналы"]
         XCTAssertTrue(sound.waitForExistence(timeout: 5))
@@ -163,8 +169,9 @@ final class Flows: XCTestCase {
         let meals = app.buttons["mealSettings"]
         reveal(meals, in: app)
         meals.tap()
-        capture("09-Приёмы пищи")
         let addMeal = app.buttons["＋ Ещё приём пищи"]
+        XCTAssertTrue(addMeal.waitForExistence(timeout: 5))
+        capture("09-Приёмы пищи")
         reveal(addMeal, in: app)
         addMeal.tap()
         let save = app.buttons["Сохранить"]
@@ -199,6 +206,50 @@ final class Flows: XCTestCase {
         app.buttons["Удалить все данные приложения"].tap()
         app.alerts.buttons["Отмена"].tap()
         XCTAssertTrue(app.staticTexts["Конфиденциальность"].exists)
+    }
+
+    @MainActor func testCustomProductAndManualCalorieGoal() {
+        let app = launch()
+        app.buttons["tab-settings"].tap()
+        let mode = app.buttons["Суточная калорийность"]
+        reveal(mode, in: app)
+        mode.tap()
+        app.buttons["Установить вручную"].tap()
+        let calorieField = app.textFields["Цель, ккал"]
+        replace(calorieField, from: "2200", to: "1900", in: app)
+        let saveCalories = app.buttons["Сохранить норму"]
+        reveal(saveCalories, in: app)
+        saveCalories.tap()
+        app.buttons["tab-food"].tap()
+        XCTAssertEqual(app.staticTexts["calorieGoal"].label, "1900")
+
+        app.buttons["tab-settings"].tap()
+        let products = app.buttons["Мои продукты и избранное →"]
+        reveal(products, in: app)
+        products.tap()
+        app.buttons["addProduct"].tap()
+        let name = app.textFields["Название"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Rice Snack")
+        dismissKeyboard(app)
+        let calories = app.textFields["Ккал на 100 г"]
+        reveal(calories, in: app)
+        calories.tap()
+        calories.typeText("200")
+        dismissKeyboard(app)
+        let save = app.buttons["Сохранить продукт"]
+        reveal(save, in: app)
+        save.tap()
+        let saved = app.buttons["Изменить продукт: Rice Snack"].firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        app.buttons["tab-food"].tap()
+        app.buttons["addFood"].tap()
+        let search = app.textFields["Поиск продукта"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("rice snack")
+        XCTAssertTrue(app.buttons["Rice Snack"].waitForExistence(timeout: 5))
     }
 
     private enum Swipe { case up, down }

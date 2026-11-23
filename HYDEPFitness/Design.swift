@@ -99,7 +99,7 @@ struct FitnessScroll<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 18)
                 .padding(.top, 26)
-                .padding(.bottom, 105)
+                .padding(.bottom, 22)
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity)
         }
@@ -290,11 +290,14 @@ struct FitnessGrid<Content: View>: View {
 
 struct FitnessFieldLabel: View {
     @Environment(\.fitnessTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     init(_ title: String) { self.title = title }
 
     var body: some View {
         Text(title).fitnessFont(12).foregroundStyle(theme.muted)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .minimumScaleFactor(0.78)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, 6)
     }
@@ -309,12 +312,13 @@ struct FitnessFieldSurface: ViewModifier {
             .padding(.vertical, 11)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(theme.field, in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(theme.fieldBorder, lineWidth: 1))
+            .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(theme.fieldBorder, lineWidth: 1).allowsHitTesting(false) }
     }
 }
 
 struct FitnessInput: View {
     @Environment(\.fitnessTheme) private var theme
+    @FocusState private var focused: Bool
     let title: String
     @Binding var text: String
     var placeholder = ""
@@ -328,9 +332,12 @@ struct FitnessInput: View {
                 .textFieldStyle(.plain)
                 .keyboardType(keyboard)
                 .submitLabel(.done)
+                .focused($focused)
                 .fitnessFont(15)
                 .accessibilityLabel(title)
                 .modifier(FitnessFieldSurface())
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { focused = true })
         }
     }
 }
