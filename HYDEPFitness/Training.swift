@@ -9,10 +9,10 @@ struct TrainingView: View {
         case schedule, day(Int), exercise, complete(Int, endedEarly: Bool)
     }
 
-    init(store: FitnessStore, showProgress: @escaping () -> Void) {
+    init(store: FitnessStore, resumeOnLaunch: Bool, showProgress: @escaping () -> Void) {
         self.store = store
         self.showProgress = showProgress
-        _route = State(initialValue: store.active == nil ? .schedule : .exercise)
+        _route = State(initialValue: resumeOnLaunch && store.active != nil ? .exercise : .schedule)
     }
 
     var body: some View {

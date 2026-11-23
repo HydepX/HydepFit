@@ -94,7 +94,7 @@ struct RootView: View {
 
     @ViewBuilder private var activeTab: some View {
         switch tab {
-        case .training: TrainingView(store: store) { select(.progress) }
+        case .training: TrainingView(store: store, resumeOnLaunch: tabSelection == 0) { select(.progress) }
         case .food: NutritionScreen(store: store, date: $foodDate)
         case .progress: ProgressScreen(store: store)
         case .settings: SettingsScreen(store: store)

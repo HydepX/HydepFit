@@ -221,9 +221,11 @@ final class Flows: XCTestCase {
     }
 
     @MainActor private func dismissKeyboard(_ app: XCUIApplication) {
+        let panelDone = app.buttons["panelKeyboardDone"]
         let done = app.buttons["keyboardDone"]
-        if done.isHittable { done.tap() }
-        else if app.keyboards.firstMatch.exists { app.swipeUp(velocity: .slow) }
+        if panelDone.isHittable { panelDone.tap() }
+        else if done.isHittable { done.tap() }
+        else if app.keyboards.firstMatch.exists { app.swipeDown(velocity: .slow) }
     }
 
     private func seconds(_ clock: String) -> Int {

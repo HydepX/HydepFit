@@ -68,7 +68,7 @@ extension EnvironmentValues {
 }
 
 private struct FitnessFont: ViewModifier {
-    @ScaledMetric(relativeTo: .body) private var size: CGFloat
+    @ScaledMetric private var size: CGFloat
     let weight: Font.Weight
     let spacing: CGFloat
 
@@ -383,6 +383,7 @@ struct FitnessPanel<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.fitnessTheme) private var theme
     @State private var height: CGFloat = 400
+    @State private var keyboardVisible = false
     let title: String
     @ViewBuilder let content: () -> Content
 
@@ -407,6 +408,20 @@ struct FitnessPanel<Content: View>: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if keyboardVisible {
+                HStack {
+                    Spacer()
+                    FitnessButton("Готово", compact: true, action: finishFitnessInput)
+                        .accessibilityIdentifier("panelKeyboardDone")
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 3)
+                .background(theme.sheet)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardVisible = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardVisible = false }
         .foregroundStyle(theme.text)
         .font(.system(size: 15))
         .presentationDragIndicator(.hidden)

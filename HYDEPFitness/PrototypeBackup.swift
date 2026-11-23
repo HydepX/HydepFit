@@ -23,7 +23,7 @@ private struct PrototypeBackup: Decodable {
         guard (schemaVersion ?? 1) == 1 else { throw StoreError.version }
         let exported = try exportedAt.map(timestamp) ?? .now
         let (settings, meals) = try migrateMeals()
-        let customized = try (data.customFoods ?? []).map { raw in
+        let customized = (data.customFoods ?? []).map { raw in
             CustomProduct(value: FoodProduct(id: UUID().uuidString, name: raw.name, category: raw.category,
                                              kcal: raw.kcal, protein: raw.protein, fat: raw.fat, carbs: raw.carbs))
         }
