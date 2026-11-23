@@ -8,9 +8,13 @@ import UIKit
     init() {
         startup = Result {
             let schema = Schema(versionedSchema: DataSchema.self)
-            let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: CommandLine.arguments.contains("-ui-testing"), cloudKitDatabase: .none)
+            let inMemory = CommandLine.arguments.contains("-ui-testing")
+            if !inMemory {
+                _ = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            }
+            let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory, cloudKitDatabase: .none)
             let container = try ModelContainer(for: schema, migrationPlan: StoreMigration.self, configurations: [configuration])
-            return FitnessStore(context: container.mainContext, plan: try FitnessStore.loadPlan())
+            return FitnessStore(container: container, plan: try FitnessStore.loadPlan())
         }
     }
 

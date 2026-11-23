@@ -147,6 +147,7 @@ struct BackupDocument: FileDocument {
 }
 
 @MainActor @Observable final class FitnessStore {
+    private let container: ModelContainer
     private let context: ModelContext
     let plan: TrainingPlan
     private var revision = 0
@@ -154,8 +155,9 @@ struct BackupDocument: FileDocument {
     private var initialSettings = AppSettings()
     private var initialProfile = UserProfile()
 
-    init(context: ModelContext, plan: TrainingPlan) {
-        self.context = context
+    init(container: ModelContainer, plan: TrainingPlan) {
+        self.container = container
+        self.context = container.mainContext
         self.plan = plan
         context.autosaveEnabled = false
     }

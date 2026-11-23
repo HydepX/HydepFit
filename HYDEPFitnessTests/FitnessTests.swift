@@ -8,7 +8,7 @@ final class FitnessTests: XCTestCase {
         let schema = Schema(versionedSchema: DataSchema.self)
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         let container = try ModelContainer(for: schema, migrationPlan: StoreMigration.self, configurations: [config])
-        return FitnessStore(context: container.mainContext, plan: try FitnessStore.loadPlan())
+        return FitnessStore(container: container, plan: try FitnessStore.loadPlan())
     }
 
     @MainActor func testProgramAndMedia() throws {
