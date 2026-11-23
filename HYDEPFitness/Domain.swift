@@ -14,6 +14,11 @@ struct WorkoutDay: Codable, Identifiable {
     var steps: Int
     var items: [ExercisePrescription]
     var canStart: Bool { kind.hasPrefix("СИЛОВАЯ") }
+    var title: String {
+        if canStart { return "🏋️ " + kind }
+        if kind == "ХОДЬБА" || kind == "ДЕНЬ АКТИВНОСТИ" { return "◌ День активности" }
+        return "☕ " + kind
+    }
 }
 
 struct ExercisePrescription: Codable, Identifiable {
@@ -29,6 +34,11 @@ struct ExercisePrescription: Codable, Identifiable {
     var restSeconds: Int
     var rir: String
     var instruction: String?
+
+    var isTimed: Bool { reps.contains("сек") || reps.contains("мин") }
+    var plannedWeight: String {
+        weight == "—" || weight.contains("вес") ? weight : weight + " кг"
+    }
 }
 
 struct Exercise: Codable, Identifiable {
@@ -68,9 +78,35 @@ struct WorkoutSession: Record {
     var paused = false
     var restUntil: Date?
     var pausedRest: TimeInterval?
+    var restPreviousIndex: Int?
+    var manualRest: Bool?
+    var clockStarted: Date?
+    var clockAccumulated: TimeInterval?
+    var endedEarly: Bool?
+
+    var isResting: Bool { restUntil != nil || pausedRest != nil }
+    var isCompleted: Bool { finished != nil && endedEarly != true }
+    var exercise: ExercisePrescription? { day.items.indices.contains(index) ? day.items[index] : nil }
 
     func remaining(at date: Date) -> TimeInterval {
         pausedRest ?? max(0, restUntil?.timeIntervalSince(date) ?? 0)
+    }
+
+    func elapsed(at date: Date) -> TimeInterval {
+        (clockAccumulated ?? 0) + max(0, clockStarted.map { date.timeIntervalSince($0) } ?? 0)
+    }
+
+    mutating func resetClock() {
+        clockStarted = nil
+        clockAccumulated = nil
+        paused = false
+    }
+
+    mutating func clearRest() {
+        restUntil = nil
+        pausedRest = nil
+        restPreviousIndex = nil
+        manualRest = nil
     }
 }
 
@@ -104,17 +140,20 @@ struct BodyMeasurement: Record {
 struct UserProfile: Record {
     static let kind = "profile"
     var id = UUID()
-    var height = 0.0
-    var age = 0
+    var height = 180.0
+    var age = 25
     var male = true
     var activity = 1.2
-    var deficit = 300.0
-    var goal = 0.0
+    var deficit = 550.0
+    var goal = 75.0
+
+    func basalCalories(weight: Double?) -> Double? {
+        guard let weight, weight > 0, height > 0, age > 0 else { return nil }
+        return 10 * weight + 6.25 * height - 5 * Double(age) + (male ? 5 : -161)
+    }
 
     func calories(weight: Double?) -> Double? {
-        guard let weight, weight > 0, height > 0, age > 0 else { return nil }
-        let bmr = 10 * weight + 6.25 * height - 5 * Double(age) + (male ? 5 : -161)
-        return max(0, bmr * activity - deficit)
+        basalCalories(weight: weight).map { max(0, $0 * activity - deficit) }
     }
 }
 
@@ -134,12 +173,13 @@ struct AppSettings: Record {
     var macros = true
     var accent = "Бирюзовый"
     var manual = false
-    var manualCalories = 2000.0
+    var manualCalories = 2200.0
     var proteinGoal: Double?
     var fatGoal: Double?
     var carbGoal: Double?
     var reminder = false
     var reminderHour = 19
+    var reminderMinute: Int?
     var meals = ["Завтрак", "Обед", "Ужин", "Перекус"].map { MealType(name: $0) }
 }
 

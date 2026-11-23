@@ -29,6 +29,16 @@ struct Backup: Codable {
         var id: UUID
         var kind: String
         var payload: Data
+        init(id: UUID, kind: String, payload: Data) {
+            self.id = id
+            self.kind = kind
+            self.payload = payload
+        }
+
+        init<T: Record>(_ record: T) throws {
+            self.init(id: record.id, kind: T.kind, payload: try JSONEncoder().encode(record))
+        }
+
         func decode<T: Record>(_ type: T.Type) throws -> T {
             let record = try JSONDecoder().decode(T.self, from: payload)
             guard record.id == id else { throw StoreError.invalid }
@@ -78,7 +88,11 @@ struct Backup: Codable {
             switch row.kind {
             case WorkoutSession.kind:
                 let value = try row.decode(WorkoutSession.self)
-                guard Self.validDay(value.day), (0...value.day.items.count).contains(value.index) else { throw StoreError.invalid }
+                guard Self.validDay(value.day), (0...value.day.items.count).contains(value.index),
+                      value.restPreviousIndex.map({ value.day.items.indices.contains($0) }) ?? true,
+                      (value.clockAccumulated ?? 0) >= 0, (value.pausedRest ?? 0) >= 0,
+                      value.restUntil == nil || value.pausedRest == nil,
+                      value.finished != nil || value.exercise != nil || value.isResting else { throw StoreError.invalid }
                 sessions[row.id] = value
             case CompletedSet.kind: sets.append(try row.decode(CompletedSet.self))
             case UserProfile.kind:
@@ -88,7 +102,8 @@ struct Backup: Codable {
                       (0...1100).contains(profile.deficit) else { throw StoreError.invalid }
             case AppSettings.kind:
                 let settings = try row.decode(AppSettings.self)
-                guard (0..<24).contains(settings.reminderHour), (500...10000).contains(settings.manualCalories),
+                guard (0..<24).contains(settings.reminderHour), (0..<60).contains(settings.reminderMinute ?? 0),
+                      (500...10000).contains(settings.manualCalories),
                       !settings.meals.isEmpty, Set(settings.meals.map(\.id)).count == settings.meals.count,
                       settings.meals.allSatisfy({ !$0.name.isEmpty }),
                       [settings.proteinGoal, settings.fatGoal, settings.carbGoal].compactMap({ $0 }).allSatisfy({ (1...2000).contains($0) }) else { throw StoreError.invalid }
@@ -115,7 +130,7 @@ struct Backup: Codable {
         var positions = Set<String>()
         for set in sets {
             guard let item = sessions[set.session]?.day.items.first(where: { $0.id == set.item }),
-                  item.exerciseID == set.exercise, (1...item.sets).contains(set.number),
+                  item.exerciseID == set.exercise, set.number > 0, set.number < Int.max,
                   (set.kilograms ?? 0) >= 0, (set.repetitions ?? 0) >= 0,
                   positions.insert("\(set.session)/\(set.item)/\(set.number)").inserted else { throw StoreError.invalid }
         }
@@ -211,13 +226,56 @@ struct BackupDocument: FileDocument {
             if let set { try upsert(set) }
         }
     }
-    func remove<T: Record>(_ value: T) {
-        _ = transaction {
-            let id = value.id
-            for row in try context.fetch(FetchDescriptor<DataSchema.StoredRecord>(predicate: #Predicate { $0.id == id })) {
-                context.delete(row)
-            }
+
+    @discardableResult func writeAll<T: Record>(_ values: [T]) -> Bool {
+        transaction {
+            for value in values { try upsert(value) }
         }
+    }
+
+    @discardableResult func changeSettings(_ change: (inout AppSettings) -> Void) -> Bool {
+        var updated = settings
+        change(&updated)
+        return write(updated)
+    }
+
+    @discardableResult func remove<T: Record>(_ value: T) -> Bool {
+        transaction { try deleteRecord(id: value.id) }
+    }
+
+    @discardableResult func removeProduct(_ custom: CustomProduct) -> Bool {
+        transaction {
+            if !plan.foods.contains(where: { $0.id == custom.value.id }) {
+                for favorite in all(Favorite.self) where favorite.product == custom.value.id {
+                    try deleteRecord(id: favorite.id)
+                }
+            }
+            try deleteRecord(id: custom.id)
+        }
+    }
+
+    private func deleteRecord(id: UUID) throws {
+        for row in try context.fetch(FetchDescriptor<DataSchema.StoredRecord>(predicate: #Predicate { $0.id == id })) {
+            context.delete(row)
+        }
+    }
+
+    @discardableResult func eraseAll() -> Bool {
+        let saved = transaction {
+            let rows = try context.fetch(FetchDescriptor<DataSchema.StoredRecord>())
+            for row in rows { context.delete(row) }
+        }
+        guard saved else { return false }
+        if !container.configurations.contains(where: \.isStoredInMemoryOnly) {
+            do {
+                let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+                let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+                for file in files where file.lastPathComponent.hasPrefix("HYDEP-before-restore-") && file.pathExtension == "json" {
+                    try FileManager.default.removeItem(at: file)
+                }
+            } catch { self.error = error.localizedDescription }
+        }
+        return true
     }
     @discardableResult private func transaction(_ changes: () throws -> Void) -> Bool {
         do {
@@ -237,7 +295,7 @@ struct BackupDocument: FileDocument {
         try archive.validate()
         return try JSONEncoder().encode(archive)
     }
-    func restore(_ archive: Backup) {
+    @discardableResult func restore(_ archive: Backup) -> Bool {
         transaction {
             try archive.validate()
             let safety = try backup()

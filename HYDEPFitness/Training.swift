@@ -1,336 +1,293 @@
-import AVFoundation
-import ImageIO
 import SwiftUI
-import UIKit
-
-extension FitnessStore {
-    func sets(for session: WorkoutSession, item: Int? = nil) -> [CompletedSet] {
-        all(CompletedSet.self).filter { $0.session == session.id && (item == nil || $0.item == item) }
-            .sorted { ($0.item, $0.number) < ($1.item, $1.number) }
-    }
-
-    func record(_ session: WorkoutSession, kilograms: Double?, repetitions: Int?, now: Date = .now) {
-        guard let current = active, current.id == session.id, current.index == session.index,
-              !current.paused, current.restUntil == nil, current.pausedRest == nil,
-              current.day.items.indices.contains(current.index) else { return }
-        let item = current.day.items[current.index]
-        guard kilograms != nil || repetitions != nil else { return }
-        let number = sets(for: current, item: item.id).count + 1
-        guard number <= item.sets else { return }
-        let set = CompletedSet(session: current.id, item: item.id, exercise: item.exerciseID, number: number, date: now, kilograms: kilograms, repetitions: repetitions)
-        var updated = current
-        let last = number == item.sets
-        if last { updated.index += 1 }
-        if item.restSeconds > 0 {
-            updated.restUntil = now.addingTimeInterval(Double(item.restSeconds))
-        } else if updated.index == current.day.items.count {
-            updated.finished = now
-        }
-        write(updated, set: set)
-    }
-}
 
 struct TrainingView: View {
     let store: FitnessStore
+    let showProgress: () -> Void
+    @State private var route: Route
+
+    private enum Route: Hashable {
+        case schedule, day(Int), exercise, complete(Int, endedEarly: Bool)
+    }
+
+    init(store: FitnessStore, showProgress: @escaping () -> Void) {
+        self.store = store
+        self.showProgress = showProgress
+        _route = State(initialValue: store.active == nil ? .schedule : .exercise)
+    }
 
     var body: some View {
         Group {
-            if let active = store.active {
-                ActiveWorkout(store: store, workout: active)
-            } else {
-                List {
-                    let completed = Set(store.all(WorkoutSession.self).filter { $0.finished != nil }.map { $0.day.id })
-                    let total = store.days.filter(\.canStart).count
-                    Section {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Программа на 30 дней").font(.title2.bold())
-                            Text("Силовые A / B / C · разминка · заминка").foregroundStyle(.secondary)
-                            ProgressView(value: Double(completed.count), total: Double(max(1, total)))
-                            Text("Завершено тренировок: \(completed.count) из \(total)").font(.subheadline)
-                        }.padding(.vertical, 8)
-                    }
-                    Section("Расписание") {
-                        ForEach(store.days) { day in
-                            NavigationLink {
-                                DayDetail(store: store, dayID: day.id)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
-                                        Text("День \(day.id) · \(day.kind)").font(.headline)
-                                        if completed.contains(day.id) {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .foregroundStyle(Color.accentColor)
-                                                .accessibilityLabel("Завершено")
-                                        }
-                                    }
-                                    Text("Неделя \(day.week) · \(day.steps) шагов").foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                    Section("Правила программы") {
-                        ForEach(store.plan.guidance, id: \.self) { Text($0) }
-                    }
+            switch route {
+            case .schedule:
+                WorkoutSchedule(store: store, resume: { route = .exercise }, select: { route = .day($0) })
+            case .day(let number):
+                if let day = store.days.first(where: { $0.id == number }) {
+                    DayDetail(store: store, day: day, goBack: { route = .schedule }, openWorkout: { route = .exercise })
                 }
+            case .exercise:
+                if let active = store.active {
+                    ActiveWorkout(
+                        store: store, workout: active, close: { route = .day(active.day.id) },
+                        didFinish: { route = .complete($0.day.id, endedEarly: $0.endedEarly == true) }
+                    )
+                } else {
+                    WorkoutSchedule(store: store, resume: { route = .exercise }, select: { route = .day($0) })
+                }
+            case .complete(let number, let endedEarly):
+                WorkoutComplete(day: number, endedEarly: endedEarly, progress: showProgress, schedule: { route = .schedule })
             }
         }
-        .navigationTitle("Тренировка")
+        .id(route)
     }
 }
 
-struct DayDetail: View {
+private struct WorkoutSchedule: View {
+    @Environment(\.fitnessTheme) private var theme
     let store: FitnessStore
-    let dayID: Int
-    @Environment(\.dismiss) private var dismiss
-    @State private var changing: WorkoutDay?
+    let resume: () -> Void
+    let select: (Int) -> Void
 
     var body: some View {
-        if let day = store.days.first(where: { $0.id == dayID }) {
-            List {
-                Text("\(day.kind) · \(day.steps) шагов")
-                ForEach(day.items) { item in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(item.name).font(.headline)
-                        Text("\(item.block) · \(item.sets) × \(item.reps)")
-                        if item.weight != "—" { Text("Рекомендуемый вес: \(item.weight)") }
-                        if item.restSeconds > 0 { Text("Отдых: \(item.rest)") }
-                        if let instruction = item.instruction { Text(instruction).foregroundStyle(.secondary) }
-                    }
+        let days = store.days
+        let active = store.active
+        let completed = Set(store.all(WorkoutSession.self).filter(\.isCompleted).map(\.day.id))
+        FitnessScroll {
+            FitnessHeading(group: "HYDEP / FITNESS", title: "Мои тренировки")
+            FitnessCard(hero: true) {
+                FitnessEyebrow("ПРОГРАММА · 30 ДНЕЙ", overHero: true)
+                Text("Сильнее каждый день").fitnessFont(25, weight: .bold)
+                    .padding(.top, 12)
+                Text("Силовые A / B / C · разминка · заминка").foregroundStyle(FitnessTheme.heroText)
+                    .padding(.top, 12)
+                HStack {
+                    Text("\(completed.count) завершено").bold()
+                    Spacer()
+                    FitnessPill("\(Int((Double(completed.count) / Double(max(1, days.count)) * 100).rounded()))%")
                 }
-                if day.canStart {
-                    Button("Начать тренировку") {
-                        if store.active == nil && store.write(WorkoutSession(day: day)) { dismiss() }
-                    }.buttonStyle(.borderedProminent)
-                    Button("Изменить план") { changing = day }
+                .padding(.top, 12)
+            }
+            .accessibilityIdentifier("programHero")
+            if let active {
+                FitnessButton("Продолжить · день \(active.day.id) →", appearance: .primary, wide: true, action: resume)
+                    .padding(.top, 12)
+            }
+            FitnessSectionTitle("Расписание")
+            LazyVStack(spacing: 9) {
+                ForEach(days) { day in
+                    let done = completed.contains(day.id)
+                    ScheduleRow(
+                        number: done ? "✓" : "\(day.id)", marked: done || active?.day.id == day.id,
+                        title: day.title, caption: "Неделя \(day.week) · " + (day.canStart ? "\(day.items.count) упражнений" : "без тренировки")
+                    ) {
+                        select(day.id)
+                    }
+                    .accessibilityIdentifier("planDay-\(day.id)")
                 }
             }
-            .navigationTitle("День \(day.id)")
-            .sheet(item: $changing) { DayEditor(store: store, day: $0) }
+            FitnessSectionTitle("Правила программы")
+            FitnessCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(store.plan.guidance, id: \.self) { FitnessNote($0) }
+                }
+            }
         }
     }
 }
 
-struct DayEditor: View {
+struct ScheduleRow: View {
+    @Environment(\.fitnessTheme) private var theme
+    let number: String
+    var marked = false
+    let title: String
+    let caption: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 14) {
+                Text(number).fitnessFont(15, weight: .heavy)
+                    .frame(width: 48, height: 48)
+                    .foregroundStyle(marked ? theme.onAccent : theme.text)
+                    .background(marked ? theme.accent : theme.number, in: RoundedRectangle(cornerRadius: 15))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).bold().fixedSize(horizontal: false, vertical: true)
+                    FitnessNote(caption)
+                }
+                Spacer(minLength: 0)
+                Text("›").fitnessFont(16).accessibilityHidden(true)
+            }
+            .padding(15)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.card, in: RoundedRectangle(cornerRadius: 21))
+        }
+        .buttonStyle(FitnessPressStyle())
+    }
+}
+
+private struct DayDetail: View {
+    let store: FitnessStore
+    let day: WorkoutDay
+    let goBack: () -> Void
+    let openWorkout: () -> Void
+    @State private var editing = false
+    @State private var ending = false
+
+    var body: some View {
+        FitnessScroll {
+            HStack {
+                FitnessBack(label: "К расписанию", action: goBack)
+                Spacer()
+                FitnessPill("НЕДЕЛЯ \(day.week) / ДЕНЬ \(day.id)")
+            }
+            FitnessTitle(day.title).padding(.top, 18).padding(.bottom, 22)
+            FitnessCard(hero: true) {
+                FitnessEyebrow("ПЛАН ДНЯ", overHero: true)
+                Text(day.canStart ? "\(day.items.count) упражнений" : "Восстановление")
+                    .fitnessFont(25, weight: .bold)
+                    .padding(.vertical, 10)
+                Text(day.canStart ? "Разминка, силовая часть и заминка" : "Сегодня нет запланированной тренировки. Шаги учитываются отдельно.")
+                    .foregroundStyle(FitnessTheme.heroText)
+                    .fixedSize(horizontal: false, vertical: true)
+                if day.canStart {
+                    startActions.padding(.top, 24)
+                }
+            }
+            if day.canStart {
+                ForEach(blocks, id: \.self) { block in
+                    FitnessSectionTitle(block)
+                    FitnessCard {
+                        WorkoutBlock(items: day.items.filter { $0.block == block }, exercises: store.plan.exercises)
+                    }
+                }
+                FitnessNote("Рекомендованные веса взяты из расписания. Фактические результаты можно записать при выполнении.")
+                    .padding(.top, 14)
+                FitnessButton("Изменить план", wide: true) { editing = true }.padding(.top, 14)
+            } else {
+                FitnessSectionTitle("Активность")
+                FitnessCard {
+                    Text("Цель · \(day.steps) шагов").bold().padding(.bottom, 5)
+                    ForEach(day.items) { item in
+                        FitnessNote([item.name, item.reps == "—" ? nil : item.reps, item.instruction]
+                            .compactMap { $0 }.joined(separator: " · "))
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $editing) { DayEditor(store: store, day: day) }
+        .alert("Завершить текущую тренировку?", isPresented: $ending) {
+            Button("Оставить тренировку", role: .cancel) {}
+            Button("Завершить", role: .destructive) {
+                if let active = store.active { _ = store.finishWorkout(active, endedEarly: true) }
+            }
+        } message: {
+            Text("Записанные подходы останутся в истории.")
+        }
+    }
+
+    private var blocks: [String] {
+        var seen = Set<String>()
+        return day.items.map(\.block).filter { seen.insert($0).inserted }
+    }
+
+    @ViewBuilder private var startActions: some View {
+        if let active = store.active {
+            FitnessButton("Продолжить тренировку →", appearance: .primary, wide: true, action: openWorkout)
+                .accessibilityIdentifier("startWorkout")
+            if active.day.id != day.id {
+                Text("В процессе · день \(active.day.id)").font(.footnote)
+                    .foregroundStyle(FitnessTheme.heroText).padding(.top, 8)
+                FitnessButton("Завершить текущую", wide: true) { ending = true }.padding(.top, 8)
+            }
+        } else {
+            FitnessButton("Начать тренировку →", appearance: .primary, wide: true) {
+                if store.startWorkout(day) != nil { openWorkout() }
+            }
+            .accessibilityIdentifier("startWorkout")
+        }
+    }
+}
+
+private struct WorkoutBlock: View {
+    let items: [ExercisePrescription]
+    let exercises: [Exercise]
+
+    var body: some View {
+        ForEach(items) { item in
+            let exercise = exercises.first { $0.id == item.exerciseID }
+            HStack(spacing: 12) {
+                ExercisePicture(media: exercise?.animation)
+                    .frame(width: 76, height: 76)
+                    .clipShape(RoundedRectangle(cornerRadius: 15))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.name).bold()
+                    FitnessNote("\(item.sets) подх. · \(item.reps)" + (item.weight == "—" ? "" : " · \(item.plannedWeight)"))
+                    if let exercise { FitnessNote(exercise.english) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 10)
+            if item.id != items.last?.id { FitnessDivider() }
+        }
+    }
+}
+
+private struct DayEditor: View {
     let store: FitnessStore
     @State var day: WorkoutDay
+    @State private var selection = 0
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            Form {
-                ForEach($day.items) { $item in
-                    Section(item.name) {
-                        Stepper("Подходы: \(item.sets)", value: $item.sets, in: 1...20)
-                        TextField("Повторения / время", text: $item.reps)
-                        TextField("Рекомендуемый вес", text: $item.weight)
-                        Stepper("Отдых: \(item.restSeconds) сек", value: $item.restSeconds, in: 0...600, step: 5)
-                        TextField("Инструкция", text: Binding(get: { item.instruction ?? "" }, set: { item.instruction = $0 }))
-                    }
-                }
+        FitnessPanel(title: "План дня") {
+            FitnessSelect(title: "Упражнение", selection: $selection,
+                          options: day.items.indices.map { ($0, "\($0 + 1). \(day.items[$0].name)") })
+            VStack(alignment: .leading, spacing: 10) {
+                Stepper("Подходы · \(day.items[selection].sets)", value: $day.items[selection].sets, in: 1...20)
+                FitnessInput(title: "Повторения / время", text: $day.items[selection].reps)
+                FitnessInput(title: "Рекомендуемый вес", text: $day.items[selection].weight)
+                Stepper("Отдых · \(day.items[selection].restSeconds) сек", value: $day.items[selection].restSeconds, in: 0...600, step: 5)
+                FitnessInput(title: "Инструкция", text: Binding(
+                    get: { day.items[selection].instruction ?? "" }, set: { day.items[selection].instruction = $0 }
+                ))
             }
-            .navigationTitle("План дня")
-            .toolbar {
-                Button("Сохранить") {
-                    var updated = day
-                    for index in updated.items.indices {
-                        let seconds = updated.items[index].restSeconds
-                        let previous = store.days.first { $0.id == day.id }?.items.first { $0.id == updated.items[index].id }
-                        if seconds != previous?.restSeconds {
-                            updated.items[index].rest = seconds == 0 ? "—" : "\(seconds) сек"
-                        }
-                    }
-                    let existing = store.all(DayOverride.self).first { $0.day.id == day.id }
-                    if store.write(DayOverride(id: existing?.id ?? UUID(), day: updated)) { dismiss() }
-                }
+            .padding(.top, 12)
+            FitnessButton("Сохранить", appearance: .primary, wide: true, action: save).padding(.top, 14)
+        }
+    }
+
+    private func save() {
+        var updated = day
+        let existing = store.all(DayOverride.self).first { $0.day.id == day.id }
+        let original = existing?.day ?? store.plan.days.first { $0.id == day.id }
+        for index in updated.items.indices {
+            let seconds = updated.items[index].restSeconds
+            if seconds != original?.items.first(where: { $0.id == updated.items[index].id })?.restSeconds {
+                updated.items[index].rest = seconds == 0 ? "—" : "\(seconds) сек"
             }
         }
+        if store.write(DayOverride(id: existing?.id ?? UUID(), day: updated)) { dismiss() }
     }
 }
 
-struct ActiveWorkout: View {
-    let store: FitnessStore
-    let workout: WorkoutSession
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var kg = ""
-    @State private var reps = ""
-    @State private var editing: CompletedSet?
-    @State private var finish = false
-    @State private var audio: AVAudioPlayer?
+private struct WorkoutComplete: View {
+    @Environment(\.fitnessTheme) private var theme
+    let day: Int
+    let endedEarly: Bool
+    let progress: () -> Void
+    let schedule: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                Text("День \(workout.day.id) · \(workout.day.kind)").font(.headline)
-                if workout.restUntil != nil || workout.pausedRest != nil {
-                    TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                        let seconds = Int(ceil(workout.remaining(at: timeline.date)))
-                        VStack(spacing: 12) {
-                            Text("Отдых")
-                            Text(String(format: "%02d:%02d", seconds / 60, seconds % 60))
-                                .font(.system(size: 56, weight: .bold, design: .monospaced))
-                            HStack {
-                                Button(workout.pausedRest == nil ? "Пауза" : "Продолжить") { toggleRest() }
-                                Button("+20 сек") { extendRest() }
-                                Button("Пропустить") { endRest(feedback: false) }
-                            }.buttonStyle(.bordered)
-                        }
-                        .card()
-                        .onChange(of: seconds, initial: true) { _, value in
-                            if value == 0 && workout.pausedRest == nil { endRest(feedback: true) }
-                        }
-                    }
-                } else if workout.day.items.indices.contains(workout.index) {
-                    exercise(workout.day.items[workout.index])
-                }
-                Button("Завершить тренировку", role: .destructive) { finish = true }
-            }.padding()
-        }
-        .confirmationDialog("Завершить тренировку?", isPresented: $finish) {
-            Button("Завершить", role: .destructive) {
-                var updated = workout
-                updated.finished = .now
-                updated.restUntil = nil
-                updated.pausedRest = nil
-                store.write(updated)
+        FitnessScroll {
+            VStack(spacing: 0) {
+                Text("✓").fitnessFont(75).foregroundStyle(theme.accent).accessibilityHidden(true)
+                FitnessTitle(endedEarly ? "Тренировка сохранена" : "Тренировка завершена!")
+                    .multilineTextAlignment(.center).padding(.top, 16)
+                Text("День \(day) добавлен в историю").foregroundStyle(theme.softText).padding(.top, 12)
+                FitnessButton("К прогрессу", appearance: .primary, wide: true, action: progress).padding(.top, 26)
+                FitnessButton("К расписанию", wide: true, action: schedule).padding(.top, 14)
             }
+            .padding(.top, 110)
         }
-        .sheet(item: $editing) { SetEditor(store: store, set: $0) }
-        .onChange(of: workout.index) { kg = ""; reps = "" }
-        .onChange(of: store.settings.awake, initial: true) { UIApplication.shared.isIdleTimerDisabled = store.settings.awake }
-        .onChange(of: scenePhase) {
-            if scenePhase == .active, workout.restUntil != nil, workout.remaining(at: .now) == 0 { endRest(feedback: true) }
-        }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-    }
-
-    private func exercise(_ item: ExercisePrescription) -> some View {
-        let history = store.sets(for: workout, item: item.id)
-        let details = store.plan.exercises.first { $0.id == item.exerciseID }
-        return VStack(alignment: .leading, spacing: 12) {
-            Text(item.block).foregroundStyle(.secondary)
-            Text(item.name).font(.title.bold())
-            if let media = details?.animation { ExerciseAnimation(file: media.filename).frame(height: 220).accessibilityHidden(true) }
-            Text("Подход \(history.count + 1) из \(item.sets) · \(item.reps)").font(.headline)
-            Text("Рекомендуемый вес: \(item.weight)")
-            if let instruction = item.instruction { Text(instruction).foregroundStyle(.secondary) }
-            TextField("Фактический вес, кг", text: $kg).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-            TextField(item.reps.contains("сек") || item.reps.contains("мин") ? "Фактическое время, сек" : "Фактические повторения", text: $reps).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-            Button("Сохранить подход") {
-                store.record(workout, kilograms: decimal(kg), repetitions: Int(reps))
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(workout.paused || (kg.isEmpty && reps.isEmpty) || (!kg.isEmpty && (decimal(kg) ?? -1) < 0) || (!reps.isEmpty && (Int(reps) ?? -1) < 0))
-            Button(workout.paused ? "Продолжить" : "Пауза") {
-                var updated = workout
-                updated.paused.toggle()
-                store.write(updated)
-            }
-            ForEach(history) { set in Button(set.label) { editing = set } }
-        }.card()
-    }
-
-    private func toggleRest() {
-        var updated = workout
-        if let remaining = updated.pausedRest {
-            updated.restUntil = Date().addingTimeInterval(remaining)
-            updated.pausedRest = nil
-        } else {
-            updated.pausedRest = updated.remaining(at: .now)
-            updated.restUntil = nil
-        }
-        store.write(updated)
-    }
-
-    private func extendRest() {
-        var updated = workout
-        let remaining = updated.remaining(at: .now) + 20
-        if updated.pausedRest != nil { updated.pausedRest = remaining }
-        else { updated.restUntil = Date().addingTimeInterval(remaining) }
-        store.write(updated)
-    }
-
-    private func endRest(feedback: Bool) {
-        guard var updated = store.active, updated.id == workout.id,
-              updated.restUntil != nil || updated.pausedRest != nil else { return }
-        updated.restUntil = nil
-        updated.pausedRest = nil
-        if updated.index == updated.day.items.count { updated.finished = .now }
-        guard store.write(updated), feedback else { return }
-        if store.settings.vibration { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-        if store.settings.sounds,
-           let url = Bundle.main.url(forResource: "Rest", withExtension: "wav") {
-            audio = try? AVAudioPlayer(contentsOf: url)
-            audio?.play()
-        }
-    }
-}
-
-func decimal(_ text: String) -> Double? {
-    guard let value = Double(text.replacingOccurrences(of: ",", with: ".")), value.isFinite else { return nil }
-    return value
-}
-
-extension CompletedSet {
-    var label: String {
-        let weight = kilograms.map { $0.formatted() + " кг" } ?? "— кг"
-        let reps = repetitions.map { "\($0) повт." } ?? "— повт."
-        return "Подход \(number) · \(weight) · \(reps)"
-    }
-}
-
-struct SetEditor: View {
-    let store: FitnessStore
-    @State var set: CompletedSet
-    @State private var weight = ""
-    @State private var repetitions = ""
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Вес, кг", text: $weight).keyboardType(.decimalPad)
-                TextField("Повторения", text: $repetitions).keyboardType(.numberPad)
-            }
-            .navigationTitle("Подход \(set.number)")
-            .toolbar {
-                Button("Сохранить") {
-                    set.kilograms = decimal(weight)
-                    set.repetitions = Int(repetitions)
-                    if store.write(set) { dismiss() }
-                }.disabled((!weight.isEmpty && (decimal(weight) ?? -1) < 0) || (!repetitions.isEmpty && (Int(repetitions) ?? -1) < 0))
-            }
-            .onAppear {
-                weight = set.kilograms.map { String($0) } ?? ""
-                repetitions = set.repetitions.map { String($0) } ?? ""
-            }
-        }
-    }
-}
-
-struct ExerciseAnimation: UIViewRepresentable {
-    let file: String
-    func makeUIView(context: Context) -> UIImageView {
-        let view = UIImageView()
-        view.contentMode = .scaleAspectFit
-        view.clipsToBounds = true
-        return view
-    }
-    func updateUIView(_ view: UIImageView, context: Context) {
-        guard view.accessibilityIdentifier != file,
-              let url = Bundle.main.url(forResource: file, withExtension: nil, subdirectory: "Media"),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return }
-        view.accessibilityIdentifier = file
-        var frames: [UIImage] = []
-        var duration = 0.0
-        for index in 0..<CGImageSourceGetCount(source) {
-            let options: [CFString: Any] = [kCGImageSourceThumbnailMaxPixelSize: 440, kCGImageSourceCreateThumbnailFromImageAlways: true]
-            guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { continue }
-            let gif = (CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any])?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-            let delay = max(0.02, gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double ?? gif?[kCGImagePropertyGIFDelayTime] as? Double ?? 0.1)
-            let repeats = max(1, Int((delay / 0.02).rounded()))
-            frames.append(contentsOf: Array(repeating: UIImage(cgImage: frame), count: repeats))
-            duration += Double(repeats) * 0.02
-        }
-        view.image = frames.count == 1 ? frames.first : UIImage.animatedImage(with: frames, duration: duration)
     }
 }

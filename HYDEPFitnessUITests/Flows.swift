@@ -1,33 +1,240 @@
 import XCTest
 
 final class Flows: XCTestCase {
-    func testFourTabsAndSaveFirstSet() {
+    @MainActor private func launch() -> XCUIApplication {
+        continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-ui-testing"]
+        app.launchArguments = ["-ui-testing", "-AppleLanguages", "(ru)"]
         app.launch()
-        let tabs = app.tabBars.firstMatch
-        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
-        XCTAssertEqual(tabs.buttons.count, 4)
-        tabs.buttons["Прогресс"].tap()
-        XCTAssertTrue(app.buttons["Добавить вес"].exists || app.staticTexts["История тренировок"].exists)
-        tabs.buttons["Питание"].tap()
-        XCTAssertTrue(app.buttons["Добавить еду"].exists)
-        tabs.buttons["Настройки"].tap()
-        XCTAssertTrue(app.switches["Звуки"].exists)
-        tabs.buttons["Тренировка"].tap()
-        app.staticTexts["День 1 · СИЛОВАЯ A"].tap()
-        let start = app.buttons["Начать тренировку"]
-        for _ in 0..<12 where !start.isHittable { app.swipeUp() }
-        XCTAssertTrue(start.isHittable)
-        start.tap()
+        XCTAssertTrue(app.buttons["tab-training"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    @MainActor func testScheduleExerciseAndRest() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["Мои тренировки"].exists)
+        for tab in ["training", "food", "progress", "settings"] {
+            XCTAssertTrue(app.buttons["tab-\(tab)"].exists)
+        }
+        capture("01-Расписание")
+
+        app.buttons["planDay-2"].tap()
+        XCTAssertTrue(app.staticTexts["Цель · 6000 шагов"].exists)
+        XCTAssertFalse(app.buttons["startWorkout"].exists)
+        app.buttons["К расписанию"].tap()
+        app.buttons["planDay-1"].tap()
+        XCTAssertTrue(app.staticTexts["11 упражнений"].exists)
+        capture("02-План")
+        app.buttons["startWorkout"].tap()
         XCTAssertTrue(app.staticTexts["Бег на месте"].waitForExistence(timeout: 5))
-        let seconds = app.textFields["Фактическое время, сек"]
-        if !seconds.isHittable { app.swipeUp() }
-        seconds.tap()
-        seconds.typeText("120")
-        let save = app.buttons["Сохранить подход"]
-        if !save.isHittable { app.swipeUp() }
+        capture("03-Упражнение")
+
+        let toggle = app.buttons["toggleExerciseClock"]
+        reveal(toggle, in: app)
+        toggle.tap()
+        XCTAssertEqual(toggle.label, "Пауза")
+        toggle.tap()
+        XCTAssertEqual(toggle.label, "▶ Продолжить")
+        app.buttons["resetExerciseClock"].tap()
+        XCTAssertEqual(app.staticTexts["exerciseClock"].label, "00:00")
+
+        app.buttons["Отдых"].tap()
+        XCTAssertTrue(app.staticTexts["Отдыхай"].waitForExistence(timeout: 5))
+        app.buttons["pauseRest"].tap()
+        XCTAssertEqual(app.buttons["pauseRest"].label, "Продолжить")
+        let before = seconds(app.staticTexts["restClock"].label)
+        app.buttons["+20 сек"].tap()
+        XCTAssertEqual(seconds(app.staticTexts["restClock"].label), before + 20)
+        capture("04-Отдых")
+        app.buttons["skipRest"].tap()
+        XCTAssertTrue(app.staticTexts["Бег на месте"].exists)
+
+        let input = app.textFields["Время, сек"]
+        reveal(input, in: app)
+        input.tap()
+        input.typeText("120")
+        dismissKeyboard(app)
+        let save = app.buttons["saveSet"]
+        reveal(save, in: app)
         save.tap()
-        XCTAssertTrue(app.staticTexts["Круги руками"].exists)
+        XCTAssertTrue(app.staticTexts["Круги руками"].waitForExistence(timeout: 5))
+        let previous = app.buttons["previousExercise"]
+        reveal(previous, in: app)
+        previous.tap()
+        XCTAssertTrue(app.staticTexts["Бег на месте"].exists)
+        let edit = app.buttons["Изменить подход 1"]
+        reveal(edit, in: app)
+        edit.tap()
+        XCTAssertTrue(app.staticTexts["Подход 1"].waitForExistence(timeout: 5))
+        let edited = app.textFields["Время, сек"]
+        replace(edited, from: "120", to: "130", in: app)
+        reveal(app.buttons["Сохранить"], in: app)
+        app.buttons["Сохранить"].tap()
+        let summary = app.staticTexts["setSummary-1"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue(summary.label.contains("130 сек"))
+        XCTAssertTrue(app.buttons["saveSet"].label.contains("Дополнительный подход"))
+
+        let back = app.buttons["К плану дня"]
+        reveal(back, in: app, direction: .down)
+        back.tap()
+        XCTAssertTrue(app.buttons["startWorkout"].label.contains("Продолжить тренировку"))
+        app.buttons["startWorkout"].tap()
+        XCTAssertTrue(app.staticTexts["Бег на месте"].exists)
+    }
+
+    @MainActor func testFoodSearchAddEditAndDelete() {
+        let app = launch()
+        app.buttons["tab-food"].tap()
+        XCTAssertTrue(app.staticTexts["СУТОЧНЫЙ БАЛАНС"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["foodDate"].label.contains("Сегодня"))
+        capture("05-Питание")
+        app.buttons["Предыдущий день"].tap()
+        XCTAssertFalse(app.staticTexts["foodDate"].label.contains("Сегодня"))
+        app.buttons["Следующий день"].tap()
+
+        app.buttons["addFood"].tap()
+        let search = app.textFields["Поиск продукта"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        capture("06-Добавить еду")
+        search.tap()
+        search.typeText("apple")
+        let apple = app.buttons["Яблоко"]
+        XCTAssertTrue(apple.waitForExistence(timeout: 5))
+        apple.tap()
+        let grams = app.textFields["Порция, г"]
+        replace(grams, from: "100", to: "150", in: app)
+        let preview = app.staticTexts["portionCalories"]
+        reveal(preview, in: app)
+        XCTAssertEqual(preview.label, "78 ккал")
+        let save = app.buttons["saveFoodEntry"]
+        reveal(save, in: app)
+        save.tap()
+
+        let entry = app.buttons["Изменить запись: Яблоко"]
+        reveal(entry, in: app)
+        XCTAssertTrue((entry.value as? String)?.contains("150 г") == true)
+        entry.tap()
+        replace(grams, from: "150", to: "200", in: app)
+        reveal(save, in: app)
+        save.tap()
+        XCTAssertTrue((entry.value as? String)?.contains("104 ккал") == true)
+
+        app.buttons["Удалить запись: Яблоко"].tap()
+        app.alerts.buttons["Удалить"].tap()
+        XCTAssertFalse(entry.exists)
+    }
+
+    @MainActor func testProgressRecordsAndSettings() {
+        let app = launch()
+        app.buttons["tab-progress"].tap()
+        XCTAssertTrue(app.staticTexts["Мой прогресс"].waitForExistence(timeout: 5))
+        capture("07-Прогресс")
+        let profile = app.buttons["Сохранить параметры"]
+        reveal(profile, in: app)
+        profile.tap()
+        let weight = app.textFields["Вес, кг"]
+        reveal(weight, in: app)
+        weight.tap()
+        weight.typeText("81")
+        dismissKeyboard(app)
+        let logWeight = app.buttons["＋ Записать"]
+        reveal(logWeight, in: app)
+        logWeight.tap()
+        XCTAssertTrue(app.staticTexts["currentWeight"].label.contains("81 кг"))
+
+        let waist = app.textFields["Талия, см"]
+        reveal(waist, in: app)
+        waist.tap()
+        waist.typeText("84")
+        dismissKeyboard(app)
+        let logMeasurements = app.buttons["Сохранить замеры"]
+        reveal(logMeasurements, in: app)
+        logMeasurements.tap()
+        let saved = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Талия: 84 см")).firstMatch
+        reveal(saved, in: app)
+
+        app.buttons["tab-settings"].tap()
+        let sound = app.buttons["Звуковые сигналы"]
+        XCTAssertTrue(sound.waitForExistence(timeout: 5))
+        capture("08-Настройки")
+        sound.tap()
+        XCTAssertEqual(sound.value as? String, "Выключено")
+        let meals = app.buttons["mealSettings"]
+        reveal(meals, in: app)
+        meals.tap()
+        capture("09-Приёмы пищи")
+        let addMeal = app.buttons["＋ Ещё приём пищи"]
+        reveal(addMeal, in: app)
+        addMeal.tap()
+        let save = app.buttons["Сохранить"]
+        reveal(save, in: app)
+        save.tap()
+        XCTAssertTrue(meals.label.contains("5"))
+
+        let products = app.buttons["Мои продукты и избранное →"]
+        reveal(products, in: app)
+        products.tap()
+        XCTAssertTrue(app.staticTexts["Мои продукты"].waitForExistence(timeout: 5))
+        capture("10-Мои продукты")
+        let favorite = app.buttons["В избранное: Гречка варёная"]
+        reveal(favorite, in: app)
+        favorite.tap()
+        let removeFavorite = app.buttons["Убрать из избранного: Гречка варёная"].firstMatch
+        XCTAssertTrue(removeFavorite.exists)
+
+        app.buttons["tab-settings"].tap()
+        let theme = app.buttons["Тема"]
+        reveal(theme, in: app)
+        theme.tap()
+        app.buttons["Светлая"].tap()
+        XCTAssertEqual(theme.value as? String, "Светлая")
+        app.buttons["Цвет: Синий"].tap()
+        capture("11-Светлая тема")
+        let privacy = app.buttons["Конфиденциальность и удаление данных →"]
+        reveal(privacy, in: app)
+        privacy.tap()
+        XCTAssertTrue(app.staticTexts["Конфиденциальность"].waitForExistence(timeout: 5))
+        capture("12-Конфиденциальность")
+        app.buttons["Удалить все данные приложения"].tap()
+        app.alerts.buttons["Отмена"].tap()
+        XCTAssertTrue(app.staticTexts["Конфиденциальность"].exists)
+    }
+
+    private enum Swipe { case up, down }
+
+    @MainActor private func reveal(_ element: XCUIElement, in app: XCUIApplication, direction: Swipe = .up, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<10 where !element.isHittable {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: direction == .up ? 0.74 : 0.32))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: direction == .up ? 0.30 : 0.75))
+            start.press(forDuration: 0.06, thenDragTo: end)
+        }
+        XCTAssertTrue(element.isHittable, element.debugDescription, file: file, line: line)
+    }
+
+    @MainActor private func replace(_ field: XCUIElement, from old: String, to new: String, in app: XCUIApplication) {
+        reveal(field, in: app)
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + new)
+        dismissKeyboard(app)
+        XCTAssertEqual(field.value as? String, new)
+    }
+
+    @MainActor private func dismissKeyboard(_ app: XCUIApplication) {
+        let done = app.buttons["keyboardDone"]
+        if done.isHittable { done.tap() }
+        else if app.keyboards.firstMatch.exists { app.swipeUp(velocity: .slow) }
+    }
+
+    private func seconds(_ clock: String) -> Int {
+        let parts = clock.split(separator: ":").compactMap { Int($0) }
+        return parts.count == 2 ? parts[0] * 60 + parts[1] : -1
+    }
+
+    @MainActor private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 }
