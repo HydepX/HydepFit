@@ -21,6 +21,10 @@ final class Flows: XCTestCase {
         XCTAssertTrue(start.isHittable)
         start.tap()
         XCTAssertTrue(app.staticTexts["Бег на месте"].waitForExistence(timeout: 5))
+        let seconds = app.textFields["Фактическое время, сек"]
+        if !seconds.isHittable { app.swipeUp() }
+        seconds.tap()
+        seconds.typeText("120")
         let save = app.buttons["Сохранить подход"]
         if !save.isHittable { app.swipeUp() }
         save.tap()

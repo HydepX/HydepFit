@@ -14,6 +14,7 @@ extension FitnessStore {
               !current.paused, current.restUntil == nil, current.pausedRest == nil,
               current.day.items.indices.contains(current.index) else { return }
         let item = current.day.items[current.index]
+        guard kilograms != nil || repetitions != nil else { return }
         let number = sets(for: current, item: item.id).count + 1
         guard number <= item.sets else { return }
         let set = CompletedSet(session: current.id, item: item.id, exercise: item.exerciseID, number: number, date: now, kilograms: kilograms, repetitions: repetitions)
@@ -116,7 +117,8 @@ struct DayEditor: View {
                     var updated = day
                     for index in updated.items.indices {
                         let seconds = updated.items[index].restSeconds
-                        if seconds != store.days.first(where: { $0.id == day.id })?.items[index].restSeconds {
+                        let previous = store.days.first { $0.id == day.id }?.items.first { $0.id == updated.items[index].id }
+                        if seconds != previous?.restSeconds {
                             updated.items[index].rest = seconds == 0 ? "—" : "\(seconds) сек"
                         }
                     }
@@ -195,12 +197,12 @@ struct ActiveWorkout: View {
             Text("Рекомендуемый вес: \(item.weight)")
             if let instruction = item.instruction { Text(instruction).foregroundStyle(.secondary) }
             TextField("Фактический вес, кг", text: $kg).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-            TextField("Фактические повторения", text: $reps).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+            TextField(item.reps.contains("сек") || item.reps.contains("мин") ? "Фактическое время, сек" : "Фактические повторения", text: $reps).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
             Button("Сохранить подход") {
                 store.record(workout, kilograms: decimal(kg), repetitions: Int(reps))
             }
             .buttonStyle(.borderedProminent)
-            .disabled(workout.paused || (!kg.isEmpty && (decimal(kg) ?? -1) < 0) || (!reps.isEmpty && (Int(reps) ?? -1) < 0))
+            .disabled(workout.paused || (kg.isEmpty && reps.isEmpty) || (!kg.isEmpty && (decimal(kg) ?? -1) < 0) || (!reps.isEmpty && (Int(reps) ?? -1) < 0))
             Button(workout.paused ? "Продолжить" : "Пауза") {
                 var updated = workout
                 updated.paused.toggle()
@@ -304,8 +306,8 @@ struct ExerciseAnimation: UIViewRepresentable {
         var frames: [UIImage] = []
         var duration = 0.0
         for index in 0..<CGImageSourceGetCount(source) {
-            let options = [kCGImageSourceThumbnailMaxPixelSize: 440, kCGImageSourceCreateThumbnailFromImageAlways: true] as CFDictionary
-            guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, options) else { continue }
+            let options: [CFString: Any] = [kCGImageSourceThumbnailMaxPixelSize: 440, kCGImageSourceCreateThumbnailFromImageAlways: true]
+            guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { continue }
             let gif = (CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any])?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
             let delay = max(0.02, gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double ?? gif?[kCGImagePropertyGIFDelayTime] as? Double ?? 0.1)
             let repeats = max(1, Int((delay / 0.02).rounded()))

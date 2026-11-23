@@ -72,6 +72,11 @@ final class FitnessTests: XCTestCase {
         XCTAssertEqual(restored.products.first(where: { $0.id == product.id })?.protein, 10)
     }
 
+    func testMigrateVersionOneBackup() throws {
+        let old = Backup(schemaVersion: 1, records: [])
+        XCTAssertEqual(try Backup.read(JSONEncoder().encode(old)).schemaVersion, Backup.currentVersion)
+    }
+
     func testRejectMalformedFutureAndOrphanedBackups() throws {
         XCTAssertThrowsError(try Backup.read(Data("{}".utf8)))
         let future = Backup(schemaVersion: 99, records: [])

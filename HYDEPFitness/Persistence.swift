@@ -35,15 +35,23 @@ struct Backup: Codable {
             return record
         }
     }
-    var schemaVersion = 1
+    static let currentVersion = 2
+    var schemaVersion = currentVersion
     var createdAt = Date()
     var appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
     var records: [Row]
 
     static func read(_ data: Data) throws -> Backup {
         guard data.count <= 50 * 1024 * 1024 else { throw StoreError.invalid }
-        let backup = try JSONDecoder().decode(Backup.self, from: data)
-        guard backup.schemaVersion == 1 else { throw StoreError.version }
+        var backup = try JSONDecoder().decode(Backup.self, from: data)
+        switch backup.schemaVersion {
+        case 1:
+            // Version 1 has the same record shape. Version 2 validates
+            // content and relationships before a restore can begin.
+            backup.schemaVersion = currentVersion
+        case currentVersion: break
+        default: throw StoreError.version
+        }
         try backup.validate()
         return backup
     }
@@ -54,10 +62,18 @@ struct Backup: Codable {
         day.items.allSatisfy { (1...20).contains($0.sets) && (0...600).contains($0.restSeconds) }
     }
 
+    private static func validProduct(_ product: FoodProduct) -> Bool {
+        !product.id.isEmpty && !product.name.isEmpty && !product.category.isEmpty &&
+        (0...1000).contains(product.kcal) &&
+        [product.protein, product.fat, product.carbs].compactMap { $0 }.allSatisfy { (0...100).contains($0) }
+    }
+
     func validate() throws {
         guard Set(records.map(\.id)).count == records.count else { throw StoreError.invalid }
         var sessions: [UUID: WorkoutSession] = [:]
         var sets: [CompletedSet] = []
+        var overriddenDays = Set<Int>()
+        var customProducts = Set<String>()
         for row in records {
             switch row.kind {
             case WorkoutSession.kind:
@@ -65,15 +81,30 @@ struct Backup: Codable {
                 guard Self.validDay(value.day), (0...value.day.items.count).contains(value.index) else { throw StoreError.invalid }
                 sessions[row.id] = value
             case CompletedSet.kind: sets.append(try row.decode(CompletedSet.self))
-            case UserProfile.kind: _ = try row.decode(UserProfile.self)
-            case AppSettings.kind: _ = try row.decode(AppSettings.self)
-            case WeightRecord.kind: _ = try row.decode(WeightRecord.self)
-            case BodyMeasurement.kind: _ = try row.decode(BodyMeasurement.self)
-            case FoodEntry.kind: _ = try row.decode(FoodEntry.self)
-            case CustomProduct.kind: _ = try row.decode(CustomProduct.self)
+            case UserProfile.kind:
+                let profile = try row.decode(UserProfile.self)
+                guard (0...300).contains(profile.height), (0...130).contains(profile.age),
+                      (0...500).contains(profile.goal), (1...2).contains(profile.activity),
+                      (0...1100).contains(profile.deficit) else { throw StoreError.invalid }
+            case AppSettings.kind:
+                let settings = try row.decode(AppSettings.self)
+                guard (0..<24).contains(settings.reminderHour), (500...10000).contains(settings.manualCalories),
+                      !settings.meals.isEmpty, Set(settings.meals.map(\.id)).count == settings.meals.count,
+                      settings.meals.allSatisfy({ !$0.name.isEmpty }) else { throw StoreError.invalid }
+            case WeightRecord.kind:
+                guard try row.decode(WeightRecord.self).value > 0 else { throw StoreError.invalid }
+            case BodyMeasurement.kind:
+                guard try row.decode(BodyMeasurement.self).value > 0 else { throw StoreError.invalid }
+            case FoodEntry.kind:
+                let entry = try row.decode(FoodEntry.self)
+                guard entry.grams > 0, Self.validProduct(entry.product), !entry.meal.name.isEmpty else { throw StoreError.invalid }
+            case CustomProduct.kind:
+                let product = try row.decode(CustomProduct.self).value
+                guard Self.validProduct(product), customProducts.insert(product.id).inserted else { throw StoreError.invalid }
             case Favorite.kind: _ = try row.decode(Favorite.self)
             case DayOverride.kind:
-                guard Self.validDay(try row.decode(DayOverride.self).day) else { throw StoreError.invalid }
+                let day = try row.decode(DayOverride.self).day
+                guard Self.validDay(day), overriddenDays.insert(day.id).inserted else { throw StoreError.invalid }
             default: throw StoreError.invalid
             }
         }
@@ -84,6 +115,7 @@ struct Backup: Codable {
         for set in sets {
             guard let item = sessions[set.session]?.day.items.first(where: { $0.id == set.item }),
                   item.exerciseID == set.exercise, (1...item.sets).contains(set.number),
+                  (set.kilograms ?? 0) >= 0, (set.repetitions ?? 0) >= 0,
                   positions.insert("\(set.session)/\(set.item)/\(set.number)").inserted else { throw StoreError.invalid }
         }
     }
@@ -208,6 +240,9 @@ struct BackupDocument: FileDocument {
             let safety = try backup()
             let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             try safety.write(to: directory.appending(path: "HYDEP-before-restore-\(UUID()).json"), options: .atomic)
+            let allowedProducts = Set(plan.foods.map(\.id) + (try archive.records.filter { $0.kind == CustomProduct.kind }.map { try $0.decode(CustomProduct.self).value.id }))
+            let favorites = try archive.records.filter { $0.kind == Favorite.kind }.map { try $0.decode(Favorite.self).product }
+            guard Set(favorites).count == favorites.count, Set(favorites).isSubset(of: allowedProducts) else { throw StoreError.invalid }
             let incoming = Dictionary(uniqueKeysWithValues: archive.records.map { ($0.id, $0) })
             let existing = try context.fetch(FetchDescriptor<DataSchema.StoredRecord>())
             let existingIDs = Set(existing.map(\.id))

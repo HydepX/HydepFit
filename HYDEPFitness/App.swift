@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 import UIKit
 
-@main struct HYDEPFitnessApp: App {
+@main @MainActor struct HYDEPFitnessApp: App {
     private let startup: Result<FitnessStore, Error>
 
     init() {
