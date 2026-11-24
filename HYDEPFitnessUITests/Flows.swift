@@ -14,11 +14,17 @@ final class Flows: XCTestCase {
         let app = launch()
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let icon = springboard.icons["HYDEP Fitness"].firstMatch
-        for _ in 0..<4 where !icon.isHittable { springboard.swipeLeft() }
-        XCTAssertTrue(icon.isHittable)
+        let icon = springboard.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@ OR identifier == %@", "HYDEP Fitness", "com.hydepx.hydepfitness"
+        )).firstMatch
+        for _ in 0..<3 {
+            if icon.wait(for: \.isHittable, toEqual: true, timeout: 2) { break }
+            springboard.swipeLeft()
+        }
+        XCTAssertTrue(icon.isHittable, springboard.debugDescription)
         capture("29-Иконка на домашнем экране")
         icon.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
         XCTAssertTrue(app.buttons["tab-training"].waitForExistence(timeout: 10))
     }
 
