@@ -3,14 +3,17 @@ import SwiftUI
 import UIKit
 
 struct ExercisePicture: View {
+    @Environment(\.scenePhase) private var scenePhase
     let media: ExerciseMedia?
     var animated = false
 
     var body: some View {
         ZStack {
-            Color(rgb: animated ? 0xe9e9e9 : 0xeeeeee)
+            Color.white
             if let media {
-                ExerciseImage(filename: media.filename, animated: animated)
+                ExerciseImage(filename: media.filename, fullSize: animated, plays: animated && scenePhase == .active)
+                    // Leave room for the rounded mask used by the workout and thumbnail cards.
+                    .padding(animated ? 12 : 7)
             } else {
                 Color(rgb: 0x343839)
                 Text("GIF не сопоставлен").font(.system(size: 11))
@@ -23,56 +26,92 @@ struct ExercisePicture: View {
 
 private struct ExerciseImage: UIViewRepresentable {
     let filename: String
-    let animated: Bool
+    let fullSize: Bool
+    let plays: Bool
+
+    func makeUIView(context: Context) -> ExerciseFrameView {
+        ExerciseFrameView(frame: .zero)
+    }
+
+    func updateUIView(_ view: ExerciseFrameView, context: Context) {
+        view.show(filename: filename, fullSize: fullSize, plays: plays)
+    }
+
+    static func dismantleUIView(_ view: ExerciseFrameView, coordinator: ()) {
+        view.clear()
+    }
+}
+
+final class ExerciseFrameView: UIImageView {
     private static let thumbnails: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 45
         return cache
     }()
 
-    final class ImageView: UIImageView {
-        override var intrinsicContentSize: CGSize {
-            CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
-        }
+    private var currentKey: String?
+    private var playbackID = UUID()
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
     }
 
-    func makeUIView(context: Context) -> ImageView {
-        let view = ImageView()
-        view.contentMode = .scaleAspectFit
-        view.clipsToBounds = true
-        return view
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentMode = .scaleAspectFit
+        clipsToBounds = true
     }
 
-    func updateUIView(_ view: ImageView, context: Context) {
-        guard view.accessibilityIdentifier != filename else { return }
-        view.accessibilityIdentifier = filename
-        view.image = nil
-        if !animated, let cached = Self.thumbnails.object(forKey: filename as NSString) {
-            view.image = cached
+    required init?(coder: NSCoder) { return nil }
+
+    func show(filename: String, fullSize: Bool, plays: Bool) {
+        let key = "\(filename)/\(fullSize)/\(plays)"
+        guard currentKey != key else { return }
+        clear()
+        currentKey = key
+
+        let cacheKey = filename as NSString
+        if !fullSize, let cached = Self.thumbnails.object(forKey: cacheKey) {
+            image = cached
             return
         }
         guard let url = Bundle.main.url(forResource: filename, withExtension: nil, subdirectory: "Media"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return }
-        let options: [CFString: Any] = [
-            kCGImageSourceThumbnailMaxPixelSize: animated ? 500 : 180,
-            kCGImageSourceCreateThumbnailFromImageAlways: true
-        ]
-        if !animated {
+        if fullSize {
+            if let frame = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+                image = UIImage(cgImage: frame)
+            }
+        } else {
+            let options: [CFString: Any] = [
+                kCGImageSourceThumbnailMaxPixelSize: 224,
+                kCGImageSourceCreateThumbnailFromImageAlways: true
+            ]
             if let frame = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
                 let thumbnail = UIImage(cgImage: frame)
-                view.image = thumbnail
-                Self.thumbnails.setObject(thumbnail, forKey: filename as NSString)
+                image = thumbnail
+                Self.thumbnails.setObject(thumbnail, forKey: cacheKey)
             }
-            return
         }
-        var frames: [UIImage] = []
-        for index in 0..<CGImageSourceGetCount(source) {
-            guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, options as CFDictionary) else { continue }
-            let gif = (CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any])?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-            let delay = gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double ?? gif?[kCGImagePropertyGIFDelayTime] as? Double ?? 0.1
-            let hold = max(1, Int((min(5, max(0.02, delay)) / 0.02).rounded()))
-            frames.append(contentsOf: Array(repeating: UIImage(cgImage: frame), count: hold))
+
+        guard plays, url.pathExtension == "gif", CGImageSourceGetCount(source) > 1 else { return }
+        let id = playbackID
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            _ = CGAnimateImageAtURLWithBlock(url as CFURL, nil) { [weak self] _, frame, stop in
+                // Image I/O calls this block on the main queue at the GIF's original frame delays.
+                MainActor.assumeIsolated {
+                    guard let self, self.playbackID == id else {
+                        stop.pointee = true
+                        return
+                    }
+                    self.image = UIImage(cgImage: frame)
+                }
+            }
         }
-        view.image = frames.count <= 1 ? frames.first : UIImage.animatedImage(with: frames, duration: Double(frames.count) * 0.02)
+    }
+
+    func clear() {
+        currentKey = nil
+        playbackID = UUID()
+        image = nil
     }
 }

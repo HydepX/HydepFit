@@ -1,5 +1,7 @@
 import Foundation
+import ImageIO
 import SwiftData
+import UIKit
 import XCTest
 @testable import HYDEPFitness
 
@@ -19,9 +21,51 @@ final class FitnessTests: XCTestCase {
         XCTAssertFalse(plan.days[1].canStart)
         for exercise in plan.exercises {
             let file = try XCTUnwrap(exercise.media)
-            XCTAssertNotNil(Bundle.main.url(forResource: file, withExtension: nil, subdirectory: "Media"))
+            let url = try XCTUnwrap(Bundle.main.url(forResource: file, withExtension: nil, subdirectory: "Media"))
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil), file)
+            let frameCount = CGImageSourceGetCount(source)
+            if exercise.id == "C05" || exercise.id == "C07" {
+                XCTAssertEqual(frameCount, 1, file)
+            } else {
+                XCTAssertGreaterThan(frameCount, 1, file)
+            }
+            let options = [kCGImageSourceShouldCache: false] as CFDictionary
+            let first = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, options), file)
+            XCTAssertGreaterThanOrEqual(first.height, 1080, file)
+            for index in 0..<frameCount {
+                autoreleasepool {
+                    let frame = CGImageSourceCreateImageAtIndex(source, index, options)
+                    XCTAssertEqual(frame?.width, first.width, "\(file) frame \(index)")
+                    XCTAssertEqual(frame?.height, first.height, "\(file) frame \(index)")
+                }
+            }
         }
         XCTAssertTrue(plan.days[0].items.contains { $0.restSeconds == 105 })
+    }
+
+    @MainActor func testFullSizeExercisePlaybackAndStaticFallback() async throws {
+        let view = ExerciseFrameView(frame: CGRect(x: 0, y: 0, width: 333, height: 286))
+        defer { view.clear() }
+        XCTAssertEqual(view.contentMode, .scaleAspectFit)
+        view.show(filename: "H01.gif", fullSize: true, plays: true)
+        let firstFrame = try XCTUnwrap(view.image?.cgImage?.dataProvider?.data) as Data
+        XCTAssertEqual(view.image?.cgImage?.height, 1080)
+        // The source starts with a 1-second hold, then shows a different pose.
+        var advanced = false
+        for _ in 0..<24 {
+            try await Task.sleep(for: .milliseconds(160))
+            if let data = view.image?.cgImage?.dataProvider?.data, data as Data != firstFrame {
+                advanced = true
+                break
+            }
+        }
+        XCTAssertTrue(advanced, "The looping GIF never advanced from its first frame")
+
+        view.show(filename: "C07.webp", fullSize: true, plays: true)
+        let stillImage = try XCTUnwrap(view.image)
+        XCTAssertEqual(stillImage.cgImage?.height, 1080)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(view.image === stillImage)
     }
 
     @MainActor func testDayProgressCountsPlannedSetsFromThisWorkout() throws {

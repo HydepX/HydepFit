@@ -22,7 +22,12 @@ for day in days:
             assert item["restSeconds"] == 105
 for exercise in exercises.values():
     data = (resources / "Media" / exercise["media"]).read_bytes()
-    assert data.startswith((b"GIF87a", b"GIF89a")) or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        width = int.from_bytes(data[6:8], "little")
+        height = int.from_bytes(data[8:10], "little")
+        assert width > 0 and height >= 1080, exercise["media"]
+    else:
+        assert exercise["id"] == "C07" and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
 assert len(plan["foods"]) == 35
 assert all(food["english"] for food in plan["foods"])
 for path in (resources / "Sources").iterdir():
@@ -37,4 +42,4 @@ for path in (resources / "Sources").iterdir():
                 if day["kind"].startswith("СИЛОВАЯ"):
                     legacy_ids = [item["id"] for item in prototype_days[day["id"]]["items"]]
                     assert [item["exerciseID"] for item in day["items"]] == legacy_ids, day["id"]
-print("Validated 30 days, 168 rows, 37 exercise media files, 35 products and 3 source archives.")
+print("Validated 30 days, 168 rows, 37 exercise media files, 35 products and the source archives.")

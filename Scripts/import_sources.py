@@ -3,10 +3,13 @@ import ast
 import json
 import re
 import unicodedata
+from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile
 
 from openpyxl import load_workbook
+
+from prepare_exercise_media import prepare_library
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "Resources"
@@ -26,7 +29,6 @@ ENGLISH_FOODS = (
     "Orange juice", "Mayonnaise", "Borscht", "Chicken soup", "Pizza", "Burger",
 )
 AMBIGUOUS = {
-    "M09": "Анимация выпадов назад не подтверждает использование гантелей.",
     "M12": "Две версии «Птица-собака». Приоритет у имени из Excel.",
     "M22": "Есть обычный и медленный варианты. Приоритет у имени из Excel.",
 }
@@ -39,7 +41,12 @@ def write_json(path, value):
 
 def main():
     workbook = load_workbook(next(SOURCE.glob("*.xlsx")), data_only=True)
-    with ZipFile(next(SOURCE.glob("Hydep*.zip"))) as prototype, ZipFile(next(SOURCE.glob("упр*.zip"))) as archive:
+    with (
+        ZipFile(next(SOURCE.glob("Hydep*.zip"))) as prototype,
+        ZipFile(next(SOURCE.glob("упр*.zip"))) as archive,
+        ZipFile(SOURCE / "FitnessProgramer-360.zip") as larger
+    ):
+        larger_sources = json.loads(larger.read("sources.json"))
         html_name = next(name for name in prototype.namelist() if name.endswith("/index.html"))
         html = prototype.read(html_name).decode()
         data = json.JSONDecoder().raw_decode(html.split("const DATA=", 1)[1])[0]
@@ -54,6 +61,7 @@ def main():
         media = RES / "Media"
         media.mkdir(exist_ok=True)
         exercises = []
+        media_inputs = {}
         report = ["# Сопоставление медиа", "", "| ID | Упражнение | Исходный файл | Основание |", "|---|---|---|---|"]
         for row in list(workbook["Библиотека"].values)[8:]:
             key, group, ru, en, muscles, _, explicit, link, status, load, weight, goal, reps, tip = row
@@ -74,12 +82,19 @@ def main():
                 content = prototype.read(str(Path(html_name).parent / asset))
             output = key + Path(name).suffix if content is not None else None
             if output:
-                (media / output).write_bytes(content)
+                if key in larger_sources:
+                    source = larger_sources[key]
+                    content = larger.read(source["filename"])
+                    if sha256(content).hexdigest() != source["sha256"]:
+                        raise ValueError(f"Unexpected bytes for source {key}")
+                    method += f" · [оригинал 360×360]({source['url']})"
+                media_inputs[output] = content
             exercises.append(dict(id=key, group=group, name=ru, english=en, muscles=muscles,
                                   link=link, status=status, load=load, weight=weight, goal=goal,
                                   reps=reps, tip=tip, media=output))
             report.append(f"| {key} | {ru} | {name or '—'} | {method} |")
 
+        prepare_library(media, media_inputs)
         plan_rows = list(workbook["План 30 дней"].values)
         days = {}
         for row in plan_rows[12:]:

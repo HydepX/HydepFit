@@ -15,9 +15,10 @@ open HYDEPFitness.xcodeproj
 
 Выберите схему **HYDEPFitness** и доступный iPhone. Выполните Run для запуска и Test для XCTest и XCUITest. Названия установленных симуляторов можно посмотреть командой `xcrun simctl list devices available`.
 
-При изменении материалов запустите импорт из корня репозитория.
+При изменении материалов запустите импорт из корня репозитория. Для подготовки GIF нужен FFmpeg с ffprobe и libwebp.
 
 ```bash
+brew install ffmpeg
 python3 -m pip install openpyxl==3.1.5
 python3 Scripts/import_sources.py
 python3 Scripts/validate_resources.py
