@@ -402,7 +402,7 @@ final class Flows: XCTestCase {
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         confirmation.tap()
         let skip = app.buttons["skipRest"]
-        if skip.exists { skip.tap() }
+        if !final, skip.waitForExistence(timeout: 3) { skip.tap() }
     }
 
     private func seconds(_ clock: String) -> Int {
