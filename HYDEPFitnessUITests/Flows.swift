@@ -68,14 +68,14 @@ final class Flows: XCTestCase {
         app.buttons["skipRest"].tap()
         XCTAssertTrue(app.staticTexts["Бег на месте"].exists)
 
+        let save = app.buttons["saveSet"]
+        reveal(save, in: app)
         let timeChoices = app.buttons["setRepsChoices"]
-        reveal(timeChoices, in: app)
         timeChoices.tap()
         let twoMinutes = app.buttons["120"]
         XCTAssertTrue(twoMinutes.waitForExistence(timeout: 5))
         capture("30-Время из списка")
         twoMinutes.tap()
-        let save = app.buttons["saveSet"]
         reveal(save, in: app)
         save.tap()
         XCTAssertTrue(app.staticTexts["Круги руками"].waitForExistence(timeout: 5))
@@ -183,8 +183,9 @@ final class Flows: XCTestCase {
 
         for _ in 0..<4 { advanceExercise(app) }
         XCTAssertEqual(app.staticTexts["exerciseName"].label, "Приседания с гантелью у груди")
+        let save = app.buttons["saveSet"]
+        reveal(save, in: app)
         let weightChoices = app.buttons["setWeightChoices"]
-        reveal(weightChoices, in: app)
         weightChoices.tap()
         let weight = app.buttons["4,5"]
         XCTAssertTrue(weight.waitForExistence(timeout: 5))
@@ -194,7 +195,6 @@ final class Flows: XCTestCase {
         reveal(repChoices, in: app)
         repChoices.tap()
         app.buttons["10"].tap()
-        let save = app.buttons["saveSet"]
         reveal(save, in: app)
         save.tap()
         XCTAssertTrue(app.staticTexts["АВТОМАТИЧЕСКИЙ ОТДЫХ"].waitForExistence(timeout: 5))
