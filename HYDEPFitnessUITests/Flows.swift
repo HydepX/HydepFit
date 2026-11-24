@@ -68,11 +68,13 @@ final class Flows: XCTestCase {
         app.buttons["skipRest"].tap()
         XCTAssertTrue(app.staticTexts["Бег на месте"].exists)
 
-        let input = app.textFields["Время, сек"]
-        reveal(input, in: app)
-        input.tap()
-        input.typeText("120")
-        dismissKeyboard(app)
+        let timeChoices = app.buttons["setRepsChoices"]
+        reveal(timeChoices, in: app)
+        timeChoices.tap()
+        let twoMinutes = app.buttons["120"]
+        XCTAssertTrue(twoMinutes.waitForExistence(timeout: 5))
+        capture("30-Время из списка")
+        twoMinutes.tap()
         let save = app.buttons["saveSet"]
         reveal(save, in: app)
         save.tap()
@@ -86,15 +88,19 @@ final class Flows: XCTestCase {
         let edit = app.buttons["Изменить подход 1"]
         reveal(edit, in: app)
         edit.tap()
+        let editTimeChoices = app.buttons["editSetRepsChoices"]
+        XCTAssertTrue(editTimeChoices.waitForExistence(timeout: 5))
+        editTimeChoices.tap()
+        app.buttons["Ввести вручную"].tap()
         let edited = app.textFields["editSetReps"]
         XCTAssertTrue(edited.waitForExistence(timeout: 5))
         capture("17-Редактирование подхода")
-        replace(edited, from: "120", to: "130", in: app)
+        replace(edited, from: "120", to: "131", in: app)
         reveal(app.buttons["Сохранить"], in: app)
         app.buttons["Сохранить"].tap()
         let summary = app.staticTexts["setSummary-1"]
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
-        XCTAssertTrue(summary.label.contains("130 сек"))
+        XCTAssertTrue(summary.label.contains("131 сек"))
         XCTAssertTrue(app.buttons["saveSet"].label.contains("Дополнительный подход"))
 
         let back = app.buttons["К плану дня"]
@@ -104,6 +110,26 @@ final class Flows: XCTestCase {
         checkDayProgress(app, exercises: 1, sets: 1)
         app.buttons["startWorkout"].tap()
         XCTAssertTrue(app.staticTexts["Бег на месте"].exists)
+
+        let manualTime = app.textFields["setReps"]
+        replace(manualTime, from: "131", to: "197", in: app)
+        reveal(save, in: app)
+        save.tap()
+        let extra = app.buttons["Изменить подход 2"]
+        reveal(extra, in: app, direction: .down)
+        XCTAssertTrue(app.staticTexts["setSummary-2"].label.contains("197 сек"))
+        extra.tap()
+        let remove = app.buttons["Удалить подход"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        let confirm = app.alerts["Удалить подход 2?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        capture("32-Удаление подхода")
+        confirm.buttons["Отмена"].tap()
+        remove.tap()
+        confirm.buttons["Удалить"].tap()
+        XCTAssertTrue(extra.waitForNonExistence(timeout: 5))
+        checkDayProgress(app, exercises: 1, sets: 1)
     }
 
     @MainActor func testFoodSearchAddEditAndDelete() {
@@ -157,16 +183,23 @@ final class Flows: XCTestCase {
 
         for _ in 0..<4 { advanceExercise(app) }
         XCTAssertEqual(app.staticTexts["exerciseName"].label, "Приседания с гантелью у груди")
-        let input = app.textFields["Повторения / секунды"]
-        reveal(input, in: app)
-        input.tap()
-        input.typeText("10")
-        dismissKeyboard(app)
+        let weightChoices = app.buttons["setWeightChoices"]
+        reveal(weightChoices, in: app)
+        weightChoices.tap()
+        let weight = app.buttons["4,5"]
+        XCTAssertTrue(weight.waitForExistence(timeout: 5))
+        capture("31-Вес из списка")
+        weight.tap()
+        let repChoices = app.buttons["setRepsChoices"]
+        reveal(repChoices, in: app)
+        repChoices.tap()
+        app.buttons["10"].tap()
         let save = app.buttons["saveSet"]
         reveal(save, in: app)
         save.tap()
         XCTAssertTrue(app.staticTexts["АВТОМАТИЧЕСКИЙ ОТДЫХ"].waitForExistence(timeout: 5))
         checkDayProgress(app, exercises: 0, sets: 1)
+        XCTAssertTrue(app.staticTexts["setSummary-1"].label.contains("4,5 кг · 10 повт."))
         XCTAssertTrue((95...105).contains(seconds(app.staticTexts["restClock"].label)))
         app.buttons["pauseRest"].tap()
         capture("13-Автоматический отдых")
@@ -185,6 +218,15 @@ final class Flows: XCTestCase {
         XCTAssertTrue(app.staticTexts["История подходов"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["1 подходов записано"].exists)
         capture("15-История подходов")
+        let edit = app.buttons["Изменить подход 1"]
+        reveal(edit, in: app)
+        edit.tap()
+        let remove = app.buttons["Удалить подход"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        app.alerts.buttons["Удалить"].tap()
+        XCTAssertTrue(app.staticTexts["0 подходов записано"].waitForExistence(timeout: 5))
+        checkDayProgress(app, exercises: 0, sets: 0)
     }
 
     @MainActor func testProgressRecords() {

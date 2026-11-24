@@ -35,9 +35,36 @@ struct ExercisePrescription: Codable, Identifiable {
     var rir: String
     var instruction: String?
 
-    var isTimed: Bool { reps.contains("сек") || reps.contains("мин") }
+    var isTimed: Bool { reps.localizedCaseInsensitiveContains("сек") || reps.localizedCaseInsensitiveContains("мин") }
     var plannedWeight: String {
         weight == "—" || weight.contains("вес") ? weight : weight + " кг"
+    }
+
+    var weightOptions: [Double] { Self.prescribedValues(weight, step: 0.5) }
+
+    var repetitionOptions: [Int] {
+        let secondsPerUnit: Double = reps.localizedCaseInsensitiveContains("мин") ? 60 : 1
+        return Self.prescribedValues(reps, step: isTimed ? 5 : 1, scale: secondsPerUnit)
+            .compactMap { Int(exactly: $0) }
+    }
+
+    private static func prescribedValues(_ prescription: String, step: Double, scale: Double = 1) -> [Double] {
+        let number = #"[0-9]+(?:[.,][0-9]+)?"#
+        let pattern = #"^\s*\#(number)(?:\s*[-–—−]\s*\#(number))?(?=\s|/|[а-яё]|$)"#
+        guard let match = prescription.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else { return [] }
+        let bounds = prescription[match].replacingOccurrences(of: ",", with: ".")
+            .components(separatedBy: CharacterSet(charactersIn: "-–—−"))
+            .map { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        guard let first = bounds[0], let last = bounds[bounds.count - 1] else { return [] }
+        let lower = first * scale
+        let upper = last * scale
+        guard lower.isFinite, upper.isFinite, lower <= upper else { return [] }
+
+        // Keep unusually wide custom prescriptions manageable while including both endpoints.
+        let width = upper - lower
+        let interval = max(step, (width / 40 / step).rounded(.up) * step)
+        let count = Int((width / interval).rounded(.up))
+        return (0..<count).map { lower + Double($0) * interval }.filter { $0 < upper } + [upper]
     }
 }
 

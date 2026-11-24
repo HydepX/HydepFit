@@ -243,6 +243,20 @@ struct BackupDocument: FileDocument {
         transaction { try deleteRecord(id: value.id) }
     }
 
+    @discardableResult func removeSet(_ set: CompletedSet) -> Bool {
+        let saved = all(CompletedSet.self).filter { $0.session == set.session && $0.item == set.item }
+        guard saved.contains(where: { $0.id == set.id }) else { return false }
+        let remaining = saved.filter { $0.id != set.id }.sorted { $0.number < $1.number }
+        return transaction {
+            try deleteRecord(id: set.id)
+            for (index, value) in remaining.enumerated() where value.number != index + 1 {
+                var renumbered = value
+                renumbered.number = index + 1
+                try upsert(renumbered)
+            }
+        }
+    }
+
     @discardableResult func removeProduct(_ custom: CustomProduct) -> Bool {
         transaction {
             if !plan.foods.contains(where: { $0.id == custom.value.id }) {

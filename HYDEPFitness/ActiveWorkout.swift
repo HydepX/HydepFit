@@ -124,7 +124,7 @@ private struct ExerciseScreen: View {
                 .padding(.top, 14)
         }
         .onAppear { defaultInputs(sets.last) }
-        .sheet(item: $editing) { SetEditor(store: store, set: $0, timed: item.isTimed) }
+        .sheet(item: $editing) { SetEditor(store: store, set: $0, item: item) }
         .alert(final ? "Завершить тренировку?" : "Перейти дальше?", isPresented: $confirmNext) {
             Button("Отмена", role: .cancel) {}
             Button(final ? "Завершить" : "Перейти дальше") { advance(final: final) }
@@ -150,12 +150,7 @@ private struct ExerciseScreen: View {
             WorkoutSetList(item: item, sets: sets, edit: { editing = $0 })
                 .padding(.vertical, 12)
 
-            FitnessGrid {
-                FitnessInput(title: "Вес гантели, кг", text: $kilograms, placeholder: "0", keyboard: .decimalPad)
-                    .accessibilityIdentifier("setWeight")
-                FitnessInput(title: item.isTimed ? "Время, сек" : "Повторения / секунды", text: $repetitions, placeholder: "0", keyboard: .numberPad)
-                    .accessibilityIdentifier("setReps")
-            }
+            SetFields(item: item, kilograms: $kilograms, repetitions: $repetitions, identifier: "set")
             if let inputError {
                 InlineError(inputError).padding(.top, 8)
             }
@@ -166,13 +161,13 @@ private struct ExerciseScreen: View {
     }
 
     private func defaultInputs(_ previous: CompletedSet?) {
-        kilograms = previous?.kilograms.map { fitnessNumber($0, digits: 2) } ?? ""
+        kilograms = previous?.kilograms.map(weightInputText) ?? ""
         repetitions = previous?.repetitions.map(String.init) ?? ""
     }
 
     private func save() {
         guard let inputs = SetInputs(kilograms: kilograms, repetitions: repetitions) else {
-            inputError = "Укажи вес или повторения. Для упражнения на время введи секунды."
+            inputError = "Укажи вес или \(item.isTimed ? "время в секундах" : "число повторений")."
             return
         }
         inputError = nil
@@ -336,35 +331,116 @@ private struct SetInputs {
     }
 }
 
+private struct SetFields: View {
+    let item: ExercisePrescription
+    @Binding var kilograms: String
+    @Binding var repetitions: String
+    let identifier: String
+
+    var body: some View {
+        FitnessGrid {
+            SetValueField(title: "Вес гантели, кг", text: $kilograms, presets: item.weightOptions.map(weightInputText),
+                          keyboard: .decimalPad, identifier: identifier + "Weight")
+            SetValueField(title: item.isTimed ? "Время, сек" : "Повторения", text: $repetitions,
+                          presets: item.repetitionOptions.map(String.init), keyboard: .numberPad, identifier: identifier + "Reps")
+        }
+    }
+}
+
+private struct SetValueField: View {
+    let title: String
+    @Binding var text: String
+    let presets: [String]
+    let keyboard: UIKeyboardType
+    let identifier: String
+    @State private var manual = false
+
+    private enum Choice: Hashable { case preset(String), manual }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !presets.isEmpty {
+                FitnessSelect(title: title, selection: selection, options: options)
+                    .menuOrder(.fixed)
+                    .accessibilityIdentifier(identifier + "Choices")
+            }
+            if presets.isEmpty || usesManualEntry {
+                FitnessInput(title: title, text: $text, placeholder: "0", keyboard: keyboard, showLabel: presets.isEmpty)
+                    .accessibilityIdentifier(identifier)
+            }
+        }
+    }
+
+    private var usesManualEntry: Bool { manual || (!text.isEmpty && !presets.contains(text)) }
+
+    private var options: [(value: Choice?, label: String)] {
+        var choices: [(Choice?, String)] = [(.manual, "Ввести вручную")]
+        choices += presets.map { (.preset($0), $0) }
+        if usesManualEntry || !text.isEmpty { choices.append((nil, "Очистить")) }
+        return choices
+    }
+
+    private var selection: Binding<Choice?> {
+        Binding(get: {
+            if usesManualEntry { return .manual }
+            return text.isEmpty ? nil : .preset(text)
+        }, set: { choice in
+            switch choice {
+            case .preset(let value):
+                text = value
+                manual = false
+            case .manual:
+                manual = true
+            case nil:
+                text = ""
+                manual = false
+            }
+        })
+    }
+}
+
+private func weightInputText(_ weight: Double) -> String {
+    let value = String(weight)
+    return value.hasSuffix(".0") ? String(value.dropLast(2)) : value.replacingOccurrences(of: ".", with: ",")
+}
+
 struct SetEditor: View {
     let store: FitnessStore
-    var set: CompletedSet
-    var timed = false
+    let set: CompletedSet
+    let item: ExercisePrescription
 
     @State private var kilograms = ""
     @State private var repetitions = ""
     @State private var inputError: String?
+    @State private var confirmingRemoval = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         FitnessPanel(title: "Подход \(set.number)") {
-            FitnessGrid {
-                FitnessInput(title: "Вес гантели, кг", text: $kilograms, placeholder: "0", keyboard: .decimalPad)
-                FitnessInput(title: timed ? "Время, сек" : "Повторения / секунды", text: $repetitions, placeholder: "0", keyboard: .numberPad)
-                    .accessibilityIdentifier("editSetReps")
-            }
+            SetFields(item: item, kilograms: $kilograms, repetitions: $repetitions, identifier: "editSet")
             if let inputError { InlineError(inputError).padding(.top, 8) }
             FitnessButton("Сохранить", appearance: .primary, wide: true, action: save).padding(.top, 14)
+            FitnessButton("Удалить подход", appearance: .danger, wide: true) {
+                finishFitnessInput()
+                confirmingRemoval = true
+            }
+            .padding(.top, 8)
         }
         .onAppear {
-            kilograms = set.kilograms.map { fitnessNumber($0, digits: 2) } ?? ""
+            kilograms = set.kilograms.map(weightInputText) ?? ""
             repetitions = set.repetitions.map(String.init) ?? ""
+        }
+        .alert("Удалить подход \(set.number)?", isPresented: $confirmingRemoval) {
+            Button("Отмена", role: .cancel) {}
+            Button("Удалить", role: .destructive) {
+                if store.removeSet(set) { dismiss() }
+            }
         }
     }
 
     private func save() {
         guard let inputs = SetInputs(kilograms: kilograms, repetitions: repetitions) else {
-            inputError = "Проверь вес и повторения. Для упражнения на время введи секунды."
+            inputError = "Укажи вес или \(item.isTimed ? "время в секундах" : "число повторений")."
             return
         }
         var updated = set

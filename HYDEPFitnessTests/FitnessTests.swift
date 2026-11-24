@@ -102,6 +102,66 @@ final class FitnessTests: XCTestCase {
         XCTAssertEqual(finished.fraction, 1)
     }
 
+    @MainActor func testSetOptionsFollowWeightRepAndTimePrescriptions() throws {
+        let plan = try FitnessStore.loadPlan()
+        let day = plan.days[0]
+        let timed = day.items[0]
+        XCTAssertTrue(timed.weightOptions.isEmpty)
+        XCTAssertEqual(timed.repetitionOptions, Array(stride(from: 120, through: 180, by: 5)))
+        XCTAssertEqual(day.items[1].repetitionOptions, [30, 35, 40])
+        XCTAssertEqual(day.items.last?.repetitionOptions, [30])
+
+        var squat = day.items[4]
+        XCTAssertEqual(squat.weightOptions, [4, 4.5, 5, 5.5, 6])
+        XCTAssertEqual(squat.repetitionOptions, [8, 9, 10, 11, 12])
+        squat.weight = " 0,5 - 1,25 кг"
+        squat.reps = "8–10/сторона"
+        XCTAssertEqual(squat.weightOptions, [0.5, 1, 1.25])
+        XCTAssertEqual(squat.repetitionOptions, [8, 9, 10])
+        squat.weight = "вес тела"
+        squat.reps = "по желанию"
+        XCTAssertTrue(squat.weightOptions.isEmpty)
+        XCTAssertTrue(squat.repetitionOptions.isEmpty)
+    }
+
+    @MainActor func testDeleteSetRenumbersOnlyThatExerciseAndUpdatesProgress() throws {
+        let store = try makeStore()
+        let day = store.days[0]
+        let index = try XCTUnwrap(day.items.firstIndex { $0.sets == 3 })
+        let item = day.items[index]
+        let session = WorkoutSession(day: day, index: index)
+        let earlier = WorkoutSession(day: day, finished: Date())
+        XCTAssertTrue(store.writeAll([session, earlier]))
+        let marks = (1...4).map {
+            CompletedSet(session: session.id, item: item.id, exercise: item.exerciseID, number: $0, repetitions: 7 + $0)
+        }
+        let otherItem = day.items[0]
+        let warmup = CompletedSet(session: session.id, item: otherItem.id, exercise: otherItem.exerciseID, number: 1, repetitions: 120)
+        let history = CompletedSet(session: earlier.id, item: item.id, exercise: item.exerciseID, number: 1, repetitions: 8)
+        XCTAssertTrue(store.writeAll(marks + [warmup, history]))
+
+        XCTAssertTrue(store.removeSet(marks[3]))
+        XCTAssertEqual(WorkoutDayProgress(day: day, sets: store.sets(for: session)).completedSets, 4)
+        XCTAssertTrue(store.removeSet(marks[1]))
+        XCTAssertFalse(store.removeSet(marks[1]))
+        let remaining = store.sets(for: session, item: item.id)
+        XCTAssertEqual(remaining.map(\.id), [marks[0].id, marks[2].id])
+        XCTAssertEqual(remaining.map(\.number), [1, 2])
+        XCTAssertEqual(remaining.map(\.repetitions), [8, 10])
+        XCTAssertEqual(store.sets(for: session, item: otherItem.id).map(\.id), [warmup.id])
+        XCTAssertEqual(store.sets(for: earlier).map(\.id), [history.id])
+        let progress = WorkoutDayProgress(day: day, sets: store.sets(for: session))
+        XCTAssertEqual(progress.completedSets, 3)
+        XCTAssertEqual(progress.remainingSets, 17)
+        XCTAssertEqual(progress.completedExercises, 1)
+
+        XCTAssertTrue(store.record(session, kilograms: 4.5, repetitions: 13))
+        XCTAssertEqual(store.sets(for: session, item: item.id).map(\.number), [1, 2, 3])
+        XCTAssertEqual(store.active?.index, index + 1)
+        XCTAssertEqual(store.active?.isResting, true)
+        XCTAssertNoThrow(try Backup.read(store.backup()))
+    }
+
     @MainActor func testRecordEditAndRestoreActiveWorkout() throws {
         let store = try makeStore()
         let day = store.days[0]

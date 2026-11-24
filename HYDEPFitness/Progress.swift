@@ -486,7 +486,9 @@ private struct WorkoutHistory: View {
             .padding(.top, 12)
         }
         .sheet(item: $editing) { set in
-            SetEditor(store: store, set: set, timed: workout.day.items.first { $0.id == set.item }?.isTimed ?? false)
+            if let item = workout.day.items.first(where: { $0.id == set.item }) {
+                SetEditor(store: store, set: set, item: item)
+            }
         }
     }
 }
