@@ -39,12 +39,12 @@ private enum FitnessTab: String, CaseIterable {
     case progress = "Прогресс"
     case settings = "Настройки"
 
-    var icon: String {
+    var symbol: String {
         switch self {
-        case .training: "◉"
-        case .food: "◫"
-        case .progress: "▥"
-        case .settings: "⚙️"
+        case .training: "dumbbell"
+        case .food: "fork.knife"
+        case .progress: "chart.line.uptrend.xyaxis"
+        case .settings: "gearshape"
         }
     }
 }
@@ -116,8 +116,12 @@ struct RootView: View {
         HStack(spacing: 0) {
             ForEach(FitnessTab.allCases, id: \.self) { item in
                 Button { select(item) } label: {
-                    VStack(spacing: 3) {
-                        Text(item.icon).font(.system(size: 22)).accessibilityHidden(true)
+                    VStack(spacing: 4) {
+                        Image(systemName: item.symbol)
+                            .font(.system(size: 22, weight: .medium))
+                            .symbolRenderingMode(.monochrome)
+                            .frame(width: 30, height: 26)
+                            .accessibilityHidden(true)
                         Text(item.rawValue).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.75)
                     }
                     .foregroundStyle(tab == item ? theme.selectedTabText : theme.tabText)
