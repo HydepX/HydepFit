@@ -10,6 +10,18 @@ final class Flows: XCTestCase {
         return app
     }
 
+    @MainActor func testHomeScreenAppIconOpensFitness() {
+        let app = launch()
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = springboard.icons["HYDEP Fitness"].firstMatch
+        for _ in 0..<4 where !icon.isHittable { springboard.swipeLeft() }
+        XCTAssertTrue(icon.isHittable)
+        capture("29-Иконка на домашнем экране")
+        icon.tap()
+        XCTAssertTrue(app.buttons["tab-training"].waitForExistence(timeout: 10))
+    }
+
     @MainActor func testScheduleExerciseAndRest() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["Мои тренировки"].exists)
