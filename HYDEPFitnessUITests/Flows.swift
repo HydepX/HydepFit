@@ -28,6 +28,31 @@ final class Flows: XCTestCase {
         XCTAssertTrue(app.buttons["tab-training"].waitForExistence(timeout: 10))
     }
 
+    @MainActor func testStartSecondMonthAndReturnToFirst() {
+        let app = launch()
+        let change = app.buttons["switchMonth"]
+        change.tap()
+        app.alerts.buttons["Начать"].tap()
+        let firstDay = app.buttons["planDay-31"]
+        XCTAssertTrue(firstDay.waitForExistence(timeout: 5))
+        change.tap()
+        XCTAssertTrue(app.buttons["planDay-1"].waitForExistence(timeout: 5))
+        change.tap()
+        XCTAssertTrue(firstDay.waitForExistence(timeout: 5))
+        app.buttons["tab-progress"].tap()
+        app.buttons["tab-training"].tap()
+        XCTAssertTrue(firstDay.waitForExistence(timeout: 5))
+        firstDay.tap()
+        let start = app.buttons["startWorkout"]
+        reveal(start, in: app)
+        start.tap()
+        XCTAssertTrue(app.staticTexts["Спокойный шаг на месте"].waitForExistence(timeout: 5))
+        app.buttons["К плану дня"].tap()
+        app.buttons["К расписанию"].tap()
+        XCTAssertFalse(change.exists)
+        XCTAssertTrue(app.buttons["Продолжить · день 1 →"].waitForExistence(timeout: 5))
+    }
+
     @MainActor func testScheduleExerciseAndRest() {
         let app = launch()
         XCTAssertTrue(app.staticTexts["Мои тренировки"].exists)

@@ -45,7 +45,7 @@ struct Backup: Codable {
             return record
         }
     }
-    static let currentVersion = 2
+    static let currentVersion = 3
     var schemaVersion = Backup.currentVersion
     var createdAt = Date()
     var appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
@@ -55,19 +55,16 @@ struct Backup: Codable {
         guard data.count <= 50 * 1024 * 1024 else { throw StoreError.invalid }
         var backup = try JSONDecoder().decode(Backup.self, from: data)
         switch backup.schemaVersion {
-        case 1:
-            // Version 1 has the same record shape. Version 2 validates
-            // content and relationships before a restore can begin.
-            backup.schemaVersion = currentVersion
-        case currentVersion: break
+        case 1, 2, currentVersion: break
         default: throw StoreError.version
         }
         try backup.validate()
+        backup.schemaVersion = currentVersion
         return backup
     }
 
-    private static func validDay(_ day: WorkoutDay) -> Bool {
-        (1...30).contains(day.id) && !day.items.isEmpty &&
+    private func validDay(_ day: WorkoutDay) -> Bool {
+        (1...(schemaVersion < 3 ? 30 : 60)).contains(day.id) && !day.items.isEmpty &&
         Set(day.items.map(\.id)).count == day.items.count &&
         day.items.allSatisfy { (1...20).contains($0.sets) && (0...600).contains($0.restSeconds) }
     }
@@ -82,13 +79,15 @@ struct Backup: Codable {
         guard Set(records.map(\.id)).count == records.count else { throw StoreError.invalid }
         var sessions: [UUID: WorkoutSession] = [:]
         var sets: [CompletedSet] = []
+        var selectedMonth = TrainingMonth.first
+        var secondMonthStart: Date?
         var overriddenDays = Set<Int>()
         var customProducts = Set<String>()
         for row in records {
             switch row.kind {
             case WorkoutSession.kind:
                 let value = try row.decode(WorkoutSession.self)
-                guard Self.validDay(value.day), (0...value.day.items.count).contains(value.index),
+                guard validDay(value.day), (0...value.day.items.count).contains(value.index),
                       value.restPreviousIndex.map({ value.day.items.indices.contains($0) }) ?? true,
                       (value.clockAccumulated ?? 0) >= 0, (value.pausedRest ?? 0) >= 0,
                       value.restUntil == nil || value.pausedRest == nil,
@@ -102,6 +101,8 @@ struct Backup: Codable {
                       (0...1100).contains(profile.deficit) else { throw StoreError.invalid }
             case AppSettings.kind:
                 let settings = try row.decode(AppSettings.self)
+                selectedMonth = settings.selectedMonth ?? .first
+                secondMonthStart = settings.secondMonthStart
                 guard (0..<24).contains(settings.reminderHour), (0..<60).contains(settings.reminderMinute ?? 0),
                       (500...10000).contains(settings.manualCalories),
                       !settings.meals.isEmpty, Set(settings.meals.map(\.id)).count == settings.meals.count,
@@ -120,11 +121,13 @@ struct Backup: Codable {
             case Favorite.kind: _ = try row.decode(Favorite.self)
             case DayOverride.kind:
                 let day = try row.decode(DayOverride.self).day
-                guard Self.validDay(day), overriddenDays.insert(day.id).inserted else { throw StoreError.invalid }
+                guard validDay(day), overriddenDays.insert(day.id).inserted else { throw StoreError.invalid }
             default: throw StoreError.invalid
             }
         }
-        guard records.filter({ $0.kind == UserProfile.kind }).count <= 1,
+        guard selectedMonth != .second || secondMonthStart != nil,
+              sessions.values.allSatisfy({ $0.finished != nil || $0.day.month == selectedMonth }),
+              records.filter({ $0.kind == UserProfile.kind }).count <= 1,
               records.filter({ $0.kind == AppSettings.kind }).count <= 1,
               sessions.values.filter({ $0.finished == nil }).count <= 1 else { throw StoreError.invalid }
         var positions = Set<String>()
@@ -183,9 +186,24 @@ struct BackupDocument: FileDocument {
     var settings: AppSettings { all(AppSettings.self).first ?? initialSettings }
     var profile: UserProfile { all(UserProfile.self).first ?? initialProfile }
     var active: WorkoutSession? { all(WorkoutSession.self).first { $0.finished == nil } }
+    var month: TrainingMonth { settings.selectedMonth ?? .first }
+    var program: TrainingPlan.Program {
+        month == .second ? plan.secondMonth : .init(days: plan.days, guidance: plan.guidance)
+    }
+
+    @discardableResult func selectMonth(_ target: TrainingMonth, now: Date = .now) -> Bool {
+        guard active == nil else { return false }
+        return changeSettings { settings in
+            settings.selectedMonth = target
+            if target == .second && settings.secondMonthStart == nil {
+                settings.secondMonthStart = now
+            }
+        }
+    }
+
     var days: [WorkoutDay] {
         let changes = all(DayOverride.self)
-        return plan.days.map { day in changes.first { $0.day.id == day.id }?.day ?? day }
+        return program.days.map { day in changes.first { $0.day.id == day.id }?.day ?? day }
     }
     var products: [FoodProduct] {
         let custom = all(CustomProduct.self).map(\.value)

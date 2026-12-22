@@ -20,7 +20,11 @@ final class FitnessTests: XCTestCase {
         XCTAssertEqual(plan.days.filter(\.canStart).count, 13)
         XCTAssertFalse(plan.days[1].canStart)
         for exercise in plan.exercises {
-            let file = try XCTUnwrap(exercise.media)
+            guard let file = exercise.media else {
+                XCTAssertFalse(plan.days.flatMap(\.items).contains { $0.exerciseID == exercise.id })
+                if exercise.id != "C10" { XCTAssertEqual(exercise.link?.scheme, "https") }
+                continue
+            }
             let url = try XCTUnwrap(Bundle.main.url(forResource: file, withExtension: nil, subdirectory: "Media"))
             let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil), file)
             let frameCount = CGImageSourceGetCount(source)
@@ -242,6 +246,93 @@ final class FitnessTests: XCTestCase {
         XCTAssertEqual(restored.all(WeightRecord.self).first?.value, 80)
         XCTAssertTrue(restored.settings.light)
         XCTAssertEqual(restored.products.first(where: { $0.id == product.id })?.protein, 10)
+    }
+
+    @MainActor func testLegacyAndTwoMonthRoundTrip() throws {
+        for version in [1, 2] {
+            let store = try makeStore()
+            let original = store.days[0]
+            let past = WorkoutSession(day: original, finished: .now)
+            let lift = try XCTUnwrap(original.items.first { $0.block == "Основное" && $0.exerciseID == "M01" })
+            let set = CompletedSet(session: past.id, item: lift.id, exercise: lift.exerciseID,
+                                   number: 1, kilograms: 4.5, repetitions: 9)
+            let rehearsal = original.items[3]
+            let warmup = CompletedSet(session: past.id, item: rehearsal.id, exercise: rehearsal.exerciseID,
+                                      number: 1, kilograms: 1, repetitions: 5)
+            let settings = AppSettings(light: true)
+            let food = FoodEntry(meal: settings.meals[0], product: store.plan.foods[0], grams: 100)
+            var edited = original
+            edited.items[0].reps = "90 сек"
+            let old = Backup(schemaVersion: version, records: [
+                try Backup.Row(settings), try Backup.Row(food), try Backup.Row(past), try Backup.Row(set),
+                try Backup.Row(warmup), try Backup.Row(DayOverride(day: edited))
+            ])
+            XCTAssertTrue(store.restore(try Backup.read(JSONEncoder().encode(old), plan: store.plan)))
+            XCTAssertEqual(store.month, .first)
+            XCTAssertEqual(store.days[0].items[0].reps, "90 сек")
+            XCTAssertNil(store.settings.secondMonthStart)
+
+            let start = Date(timeIntervalSinceReferenceDate: 123456)
+            XCTAssertTrue(store.selectMonth(.second, now: start))
+            XCTAssertEqual(store.days.map(\.number), Array(1...30))
+            XCTAssertEqual(store.days.map(\.id), Array(31...60))
+            XCTAssertEqual(store.days.filter(\.canStart).count, 13)
+            XCTAssertNil(store.startWorkout(original))
+            var second = store.days[0]
+            second.items[0].reps = "210 сек"
+            XCTAssertTrue(store.write(DayOverride(day: second)))
+            let current = try XCTUnwrap(store.startWorkout(store.days[0]))
+            let squat = try XCTUnwrap(second.items.first { $0.block == "Основное" && $0.exerciseID == "M01" })
+            XCTAssertEqual(store.lastWorkingWeight(for: squat, before: current), 4.5)
+            XCTAssertNil(store.lastWorkingWeight(for: second.items[6], before: current))
+            XCTAssertTrue(store.record(current, kilograms: nil, repetitions: 210))
+            XCTAssertFalse(store.selectMonth(.first))
+
+            let archive = try Backup.read(store.backup(), plan: store.plan)
+            XCTAssertEqual(archive.schemaVersion, 3)
+            let restored = try makeStore()
+            XCTAssertTrue(restored.restore(archive))
+            XCTAssertEqual(restored.month, .second)
+            XCTAssertEqual(restored.active?.id, current.id)
+            XCTAssertEqual(restored.active?.index, 1)
+            XCTAssertEqual(restored.sets(for: current).map(\.repetitions), [210])
+            XCTAssertEqual(restored.settings.id, settings.id)
+            XCTAssertTrue(restored.settings.light)
+            XCTAssertEqual(restored.all(FoodEntry.self).first?.id, food.id)
+            let prior = try XCTUnwrap(restored.all(WorkoutSession.self).first { $0.id == past.id })
+            XCTAssertEqual(prior.day.items[0].reps, original.items[0].reps)
+            XCTAssertEqual(prior.finished, past.finished)
+            XCTAssertEqual(restored.sets(for: prior, item: lift.id).first?.kilograms, 4.5)
+            XCTAssertEqual(restored.sets(for: prior, item: lift.id).first?.repetitions, 9)
+            XCTAssertNotNil(restored.finishWorkout(try XCTUnwrap(restored.active)))
+            XCTAssertTrue(restored.selectMonth(.first))
+            XCTAssertEqual(restored.days[0].items[0].reps, "90 сек")
+            XCTAssertTrue(restored.selectMonth(.second))
+            XCTAssertEqual(restored.settings.secondMonthStart, start)
+            XCTAssertEqual(restored.days[0].items[0].reps, "210 сек")
+            XCTAssertEqual(Set(restored.all(WorkoutSession.self).map(\.day.id)), Set([1, 31]))
+        }
+    }
+
+    @MainActor func testMonthSelectionSurvivesReopeningStore() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let schema = Schema(versionedSchema: DataSchema.self)
+        let config = ModelConfiguration(schema: schema, url: directory.appending(path: "test.store"), cloudKitDatabase: .none)
+        let plan = try FitnessStore.loadPlan()
+        let start = Date(timeIntervalSinceReferenceDate: 123456)
+        do {
+            let container = try ModelContainer(for: schema, migrationPlan: StoreMigration.self, configurations: [config])
+            let store = FitnessStore(container: container, plan: plan)
+            XCTAssertTrue(store.selectMonth(.second, now: start))
+            XCTAssertNotNil(store.startWorkout(store.days[0]))
+        }
+        let reopened = try ModelContainer(for: schema, migrationPlan: StoreMigration.self, configurations: [config])
+        let store = FitnessStore(container: reopened, plan: plan)
+        XCTAssertEqual(store.month, .second)
+        XCTAssertEqual(store.settings.secondMonthStart, start)
+        XCTAssertEqual(store.active?.day.id, 31)
     }
 
     func testMigrateVersionOneBackup() throws {

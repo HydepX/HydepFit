@@ -39,6 +39,19 @@
 | C05 | Поза ребёнка | Balasana-Child-Pose.gif | Алиас |
 | C06 | Растяжка икр у стены | Standing-Wall-Calf-Stretch.gif | Нормализованное имя |
 | C07 | Растяжка сгибателей бедра в выпаде | Kneeling-Hip-Flexor-Stretch-1.webp | Алиас |
+| H07 | Спокойный шаг на месте | — | Текстовая инструкция · [показ](https://www.nhs.uk/live-well/exercise/how-to-warm-up-before-exercising/) |
+| H08 | Мягкая разминка шеи | — | Текстовая инструкция · [показ](https://www.dynamichealth.nhs.uk/neck-pain) |
+| H09 | Круговые движения голеностопа | Круговые движения голеностопа.gif | Архив упражнений |
+| H10 | Сведение лопаток | — | Текстовая инструкция · [показ](https://www.dynamichealth.nhs.uk/neck-pain) |
+| H11 | Наклон с отведением таза | — | Текстовая инструкция · [показ](https://us.physitrack.com/home-exercise-video/forward-bend-in-standing) |
+| M25 | Жим гантелей лёжа на полу | — | Текстовая инструкция · [показ](https://www.muscleandstrength.com/exercises/dumbbell-floor-press.html) |
+| M26 | Тяга гантели одной рукой с опорой | Тяга гантели одной рукой.gif | Архив упражнений |
+| M27 | Мёртвый жук с касанием пяткой | — | Текстовая инструкция · [показ](https://www.youtube.com/watch?v=pFyZmJJJ1Mg) |
+| M28 | Скольжение пяткой лёжа | — | Текстовая инструкция · [показ](https://us.physitrack.com/home-exercise-video/heel-slide-in-supine) |
+| M29 | Боковые скручивания лёжа на боку | — | Текстовая инструкция · [показ](https://www.youtube.com/watch?v=4ESORAB705Y) |
+| C08 | Растяжка плеча перед грудью | — | Текстовая инструкция · [показ](https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/stretching/art-20546848) |
+| C09 | Растяжка трицепса над головой | — | Текстовая инструкция · [показ](https://us.physitrack.com/home-exercise-video/triceps-stretch) |
+| C10 | Ходьба с замедлением | — | Текстовая инструкция |
 
 ## Неоднозначности
 

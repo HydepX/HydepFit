@@ -1,6 +1,17 @@
 import Foundation
 
+enum TrainingMonth: Int, Codable {
+    case first = 1, second = 2
+}
+
 struct TrainingPlan: Codable {
+    struct Program: Codable {
+        var days: [WorkoutDay]
+        var guidance: [String]
+    }
+
+    // Keep the original array for position-based HTML imports.
+    var secondMonth: Program
     var days: [WorkoutDay]
     var exercises: [Exercise]
     var foods: [FoodProduct]
@@ -11,8 +22,14 @@ struct WorkoutDay: Codable, Identifiable {
     var id: Int
     var week: Int
     var kind: String
-    var steps: Int
+    var steps: Int?
+    var focus: String?
     var items: [ExercisePrescription]
+
+    // Never renumber stored days. The same key identifies a template, override and history day.
+    var month: TrainingMonth { id <= 30 ? .first : .second }
+    var number: Int { month == .first ? id : id - 30 }
+    var label: String { "Месяц \(month.rawValue) · день \(number)" }
     var canStart: Bool { kind.hasPrefix("СИЛОВАЯ") }
     var title: String {
         if canStart { return "🏋️ " + kind }
@@ -74,6 +91,7 @@ struct Exercise: Codable, Identifiable {
     var english: String
     var tip: String?
     var media: String?
+    var link: URL?
     var animation: ExerciseMedia? {
         media.map { ExerciseMedia(exerciseID: id, filename: $0) }
     }
@@ -226,6 +244,9 @@ struct AppSettings: Record {
     var proteinGoal: Double?
     var fatGoal: Double?
     var carbGoal: Double?
+    // Missing in existing stores and backups. The first program needs no synthetic start date.
+    var selectedMonth: TrainingMonth?
+    var secondMonthStart: Date?
     var reminder = false
     var reminderHour = 19
     var reminderMinute: Int?

@@ -38,9 +38,9 @@ struct ProgressScreen: View {
             FitnessSectionTitle("Замеры тела")
             MeasurementsCard(store: store)
             measurementHistory(measurements)
-            FitnessSectionTitle("Календарь тренировок")
+            FitnessSectionTitle("Календарь тренировок · месяц \(store.month.rawValue)")
             FitnessCard {
-                ProgramCalendar(days: store.plan.days.map(\.id), completed: Set(datesByDay.keys)) { day in
+                ProgramCalendar(days: store.days, completed: Set(datesByDay.keys)) { day in
                     history = datesByDay[day]?.first
                 }
             }
@@ -52,7 +52,7 @@ struct ProgressScreen: View {
                     ForEach(finished) { workout in
                         let day = workout.day.id
                         let date = (workout.finished ?? workout.started).formatted(.dateTime.day().month().year().locale(fitnessLocale))
-                        ScheduleRow(number: workout.isCompleted ? "✓" : "·", title: "День \(day) · \(workout.day.title)",
+                        ScheduleRow(number: workout.isCompleted ? "✓" : "·", title: "\(workout.day.label) · \(workout.day.title)",
                                     caption: workout.isCompleted ? date : "\(date) · Не завершена") {
                             history = workout
                         }
@@ -279,19 +279,19 @@ private struct WeightTrend: View {
 
 private struct ProgramCalendar: View {
     @Environment(\.fitnessTheme) private var theme
-    let days: [Int]
+    let days: [WorkoutDay]
     let completed: Set<Int>
     let open: (Int) -> Void
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 7), spacing: 7) {
-            ForEach(days, id: \.self) { day in
-                if completed.contains(day) {
-                    Button { open(day) } label: { cell(day, done: true) }
+            ForEach(days) { day in
+                if completed.contains(day.id) {
+                    Button { open(day.id) } label: { cell(day.number, done: true) }
                         .buttonStyle(FitnessPressStyle())
-                        .accessibilityLabel("День \(day) · завершён")
+                        .accessibilityLabel(day.label + " · завершён")
                 } else {
-                    cell(day, done: false).accessibilityLabel("День \(day)")
+                    cell(day.number, done: false).accessibilityLabel(day.label)
                 }
             }
         }
@@ -454,7 +454,7 @@ private struct WorkoutHistory: View {
             HStack {
                 FitnessBack(label: "К прогрессу", action: goBack)
                 Spacer()
-                FitnessPill("День \(workout.day.id) · \(workout.day.kind)")
+                FitnessPill("\(workout.day.label) · \(workout.day.kind)")
             }
             FitnessTitle("История подходов").padding(.top, 18).padding(.bottom, 22)
             FitnessCard {

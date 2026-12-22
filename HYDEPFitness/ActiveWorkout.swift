@@ -71,12 +71,15 @@ private struct ExerciseScreen: View {
             WorkoutDayProgressView(progress: WorkoutDayProgress(day: workout.day, sets: daySets))
                 .padding(.top, 12)
 
-            ExercisePicture(media: details?.animation, animated: true)
-                .frame(height: 310)
-                .clipShape(RoundedRectangle(cornerRadius: 25))
-                .padding(.vertical, 18)
+            if let media = details?.animation {
+                ExercisePicture(media: media, animated: true)
+                    .frame(height: 310)
+                    .clipShape(RoundedRectangle(cornerRadius: 25))
+                    .padding(.vertical, 18)
+            }
 
-            FitnessEyebrow(item.block)
+            FitnessEyebrow(workout.day.month == .second ? workout.day.label : item.block)
+                .padding(.top, details?.media == nil ? 18 : 0)
             Text(item.name).fitnessFont(25, weight: .bold)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12).padding(.bottom, 15)
@@ -88,6 +91,10 @@ private struct ExerciseScreen: View {
                 FitnessPill(item.reps)
                 Spacer(minLength: 4)
                 FitnessPill(item.weight == "—" ? "— кг" : item.plannedWeight)
+            }
+
+            if workout.day.month == .second {
+                technique(details)
             }
 
             TimelineView(.periodic(from: .now, by: 0.25)) { context in
@@ -119,9 +126,11 @@ private struct ExerciseScreen: View {
                 }
                 .accessibilityIdentifier("nextExercise")
             }
-            FitnessNote((details?.tip ?? item.instruction ?? "Следи за техникой выполнения.") +
-                        " Каждый подход сохраняется отдельно. После сохранения автоматически запускается отдых, если он предусмотрен.")
-                .padding(.top, 14)
+            if workout.day.month == .first {
+                FitnessNote((details?.tip ?? item.instruction ?? "Следи за техникой выполнения.") +
+                            " Каждый подход сохраняется отдельно. После сохранения автоматически запускается отдых, если он предусмотрен.")
+                    .padding(.top, 14)
+            }
         }
         .onAppear { defaultInputs(sets.last) }
         .sheet(item: $editing) { SetEditor(store: store, set: $0, item: item) }
@@ -131,6 +140,25 @@ private struct ExerciseScreen: View {
         } message: {
             Text("Сохранено \(sets.count) из \(item.sets) подходов.")
         }
+    }
+
+    private func technique(_ details: Exercise?) -> some View {
+        FitnessCard {
+            Text(item.instruction ?? details?.tip ?? "Двигайся плавно, дыши свободно.")
+                .fixedSize(horizontal: false, vertical: true)
+            if item.restSeconds > 0 {
+                FitnessNote("Отдых · " + item.rest + " или дольше по самочувствию").padding(.top, 8)
+            }
+            if let weight = store.lastWorkingWeight(for: item, before: workout) {
+                FitnessNote("В прошлый раз · \(weightInputText(weight)) кг. Выбирай вес по самочувствию.")
+                    .padding(.top, 8)
+            }
+            if details?.media == nil, let url = details?.link {
+                Link("Посмотреть технику в интернете ↗", destination: url)
+                    .padding(.top, 12)
+            }
+        }
+        .padding(.top, 12)
     }
 
     private var clockAction: String {

@@ -9,6 +9,7 @@ from zipfile import ZipFile
 
 from openpyxl import load_workbook
 
+from month_two import MEDIA, NEW_EXERCISES, build_month_two
 from prepare_exercise_media import prepare_library
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,6 +95,17 @@ def main():
                                   reps=reps, tip=tip, media=output))
             report.append(f"| {key} | {ru} | {name or '—'} | {method} |")
 
+        for key, (ru, en, link) in NEW_EXERCISES.items():
+            name = MEDIA.get(key)
+            output = key + ".gif" if name else None
+            if name:
+                media_inputs[output] = archive.read(files[name])
+            exercises.append(dict(id=key, name=ru, english=en, link=link, media=output))
+            method = "Архив упражнений" if name else "Текстовая инструкция"
+            if link:
+                method += f" · [показ]({link})"
+            report.append(f"| {key} | {ru} | {name or '—'} | {method} |")
+
         prepare_library(media, media_inputs)
         plan_rows = list(workbook["План 30 дней"].values)
         days = {}
@@ -117,7 +129,8 @@ def main():
             foods.append(dict(id=f"catalog-{number}", name=name, category=category, kcal=kcal, english=ENGLISH_FOODS[number],
                               **dict(zip(("protein", "fat", "carbs"), macros))))
         write_json(RES / "Program.json", dict(days=list(days.values()), exercises=exercises, foods=foods,
-                                              guidance=[row[0] for row in plan_rows[1:10]]))
+                                              guidance=[row[0] for row in plan_rows[1:10]],
+                                              secondMonth=build_month_two(exercises)))
         report += ["", "## Неоднозначности", ""] + [f"- {key}: {note}" for key, note in AMBIGUOUS.items()]
         (ROOT / "Docs" / "MEDIA_MAPPING.md").write_text("\n".join(report) + "\n", encoding="utf-8")
 

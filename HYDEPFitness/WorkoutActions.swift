@@ -6,8 +6,21 @@ extension FitnessStore {
             .sorted { ($0.item, $0.number) < ($1.item, $1.number) }
     }
 
+    // Use the saved prescription to exclude rehearsal sets, even after a plan edit.
+    func lastWorkingWeight(for item: ExercisePrescription, before session: WorkoutSession) -> Double? {
+        guard session.day.month == .second, item.block == "Основное", item.weight != "—" else { return nil }
+        let past = all(WorkoutSession.self).filter { $0.finished != nil && $0.started <= session.started }
+        let sessions = Dictionary(uniqueKeysWithValues: past.map { ($0.id, $0.day) })
+        return all(CompletedSet.self).filter { set in
+            set.exercise == item.exerciseID && (set.kilograms ?? 0) > 0 &&
+            sessions[set.session]?.items.contains(where: {
+                $0.id == set.item && $0.exerciseID == set.exercise && $0.block == "Основное"
+            }) == true
+        }.max { $0.date < $1.date }?.kilograms
+    }
+
     func startWorkout(_ day: WorkoutDay) -> WorkoutSession? {
-        guard active == nil, day.canStart, !day.items.isEmpty else { return nil }
+        guard active == nil, day.month == month, day.canStart, !day.items.isEmpty else { return nil }
         let session = WorkoutSession(day: day)
         return write(session) ? session : nil
     }

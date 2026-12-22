@@ -6,7 +6,7 @@ struct TrainingView: View {
     @State private var route: Route
 
     private enum Route: Hashable {
-        case schedule, day(Int), exercise, complete(Int, endedEarly: Bool, WorkoutDayProgress)
+        case schedule, day(Int), exercise, complete(String, endedEarly: Bool, WorkoutDayProgress)
     }
 
     init(store: FitnessStore, resumeOnLaunch: Bool, showProgress: @escaping () -> Void) {
@@ -30,14 +30,14 @@ struct TrainingView: View {
                         store: store, workout: active, close: { route = .day(active.day.id) },
                         didFinish: { finished in
                             let result = WorkoutDayProgress(day: finished.day, sets: store.sets(for: finished))
-                            route = .complete(finished.day.id, endedEarly: finished.endedEarly == true, result)
+                            route = .complete(finished.day.label, endedEarly: finished.endedEarly == true, result)
                         }
                     )
                 } else {
                     WorkoutSchedule(store: store, resume: { route = .exercise }, select: { route = .day($0) })
                 }
-            case .complete(let number, let endedEarly, let result):
-                WorkoutComplete(day: number, endedEarly: endedEarly, result: result, progress: showProgress, schedule: { route = .schedule })
+            case .complete(let label, let endedEarly, let result):
+                WorkoutComplete(day: label, endedEarly: endedEarly, result: result, progress: showProgress, schedule: { route = .schedule })
             }
         }
         .id(route)
@@ -49,38 +49,65 @@ private struct WorkoutSchedule: View {
     let store: FitnessStore
     let resume: () -> Void
     let select: (Int) -> Void
+    @State private var startingMonth = false
 
     var body: some View {
         let days = store.days
         let active = store.active
-        let completed = Set(store.all(WorkoutSession.self).filter(\.isCompleted).map(\.day.id))
+        let month = store.month
+        let start = store.settings.secondMonthStart
+        let completed = Set(store.all(WorkoutSession.self).filter { $0.isCompleted && $0.day.month == month }.map(\.day.id))
+        let total = days.filter(\.canStart).count
         FitnessScroll {
             FitnessHeading(group: "HYDEP / FITNESS", title: "Мои тренировки")
             FitnessCard(hero: true) {
-                FitnessEyebrow("ПРОГРАММА · 30 ДНЕЙ", overHero: true)
+                FitnessEyebrow("МЕСЯЦ \(month.rawValue) · 30 ДНЕЙ", overHero: true)
+                    .accessibilityIdentifier("currentMonth")
                 Text("Сильнее каждый день").fitnessFont(25, weight: .bold)
                     .padding(.top, 12)
-                Text("Силовые A / B / C · разминка · заминка").foregroundStyle(FitnessTheme.heroText)
-                    .padding(.top, 12)
+                if month == .second, let start {
+                    Text("Старт · " + start.formatted(.dateTime.day().month(.wide).year().locale(fitnessLocale)))
+                        .foregroundStyle(FitnessTheme.heroText).padding(.top, 12)
+                } else {
+                    Text("Силовые A / B / C · разминка · заминка").foregroundStyle(FitnessTheme.heroText)
+                        .padding(.top, 12)
+                }
                 HStack {
-                    Text("\(completed.count) завершено").bold()
+                    Text("\(completed.count) из \(total) тренировок").bold()
                     Spacer()
-                    FitnessPill("\(Int((Double(completed.count) / Double(max(1, days.count)) * 100).rounded()))%")
+                    FitnessPill("\(Int((Double(completed.count) / Double(max(1, total)) * 100).rounded()))%")
                 }
                 .padding(.top, 12)
             }
             .accessibilityIdentifier("programHero")
             if let active {
-                FitnessButton("Продолжить · день \(active.day.id) →", appearance: .primary, wide: true, action: resume)
+                FitnessButton("Продолжить · день \(active.day.number) →", appearance: .primary, wide: true, action: resume)
                     .padding(.top, 12)
+                FitnessNote("Сменить месяц можно после завершения текущей тренировки.").padding(.top, 8)
+            } else if month == .first && start == nil {
+                FitnessButton("Начать месяц 2", wide: true) { startingMonth = true }
+                    .accessibilityIdentifier("switchMonth")
+                    .padding(.top, 12)
+                    .alert("Начать второй месяц сегодня?", isPresented: $startingMonth) {
+                        Button("Отмена", role: .cancel) {}
+                        Button("Начать") { store.selectMonth(.second) }
+                    } message: {
+                        Text("Первый месяц и его история сохранятся. Между программами можно переключаться.")
+                    }
+            } else {
+                FitnessButton(month == .first ? "Перейти к месяцу 2" : "Вернуться к месяцу 1", wide: true) {
+                    store.selectMonth(month == .first ? .second : .first)
+                }
+                .accessibilityIdentifier("switchMonth")
+                .padding(.top, 12)
             }
             FitnessSectionTitle("Расписание")
             LazyVStack(spacing: 9) {
                 ForEach(days) { day in
                     let done = completed.contains(day.id)
                     ScheduleRow(
-                        number: done ? "✓" : "\(day.id)", marked: done || active?.day.id == day.id,
-                        title: day.title, caption: "Неделя \(day.week) · " + (day.canStart ? "\(day.items.count) упражнений" : "без тренировки")
+                        number: done ? "✓" : "\(day.number)", marked: done || active?.day.id == day.id,
+                        title: day.title, caption: caption(day, start: start)
                     ) {
                         select(day.id)
                     }
@@ -90,10 +117,19 @@ private struct WorkoutSchedule: View {
             FitnessSectionTitle("Правила программы")
             FitnessCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(store.plan.guidance, id: \.self) { FitnessNote($0) }
+                    ForEach(store.program.guidance, id: \.self) { FitnessNote($0) }
                 }
             }
         }
+    }
+
+    private func caption(_ day: WorkoutDay, start: Date?) -> String {
+        if day.month == .second, let start,
+           let date = Calendar.current.date(byAdding: .day, value: day.number - 1, to: start) {
+            let label = date.formatted(.dateTime.day().month().locale(fitnessLocale))
+            return "День \(day.number) · \(label)" + (day.canStart ? " · 40–50 мин" : "")
+        }
+        return "Неделя \(day.week) · " + (day.canStart ? "\(day.items.count) упражнений" : "без тренировки")
     }
 }
 
@@ -141,15 +177,15 @@ private struct DayDetail: View {
             HStack {
                 FitnessBack(label: "К расписанию", action: goBack)
                 Spacer()
-                FitnessPill("НЕДЕЛЯ \(day.week) / ДЕНЬ \(day.id)")
+                FitnessPill("НЕДЕЛЯ \(day.week) / ДЕНЬ \(day.number)")
             }
             FitnessTitle(day.title).padding(.top, 18).padding(.bottom, 22)
             FitnessCard(hero: true) {
-                FitnessEyebrow("ПЛАН ДНЯ", overHero: true)
-                Text(day.canStart ? "\(day.items.count) упражнений" : "Восстановление")
+                FitnessEyebrow("МЕСЯЦ \(day.month.rawValue) · ПЛАН ДНЯ", overHero: true)
+                Text(day.canStart ? "\(day.items.count) упражнений" : (day.month == .second ? day.items.first?.name ?? day.kind : "Восстановление"))
                     .fitnessFont(25, weight: .bold)
                     .padding(.vertical, 10)
-                Text(day.canStart ? "Разминка, силовая часть и заминка" : "Сегодня нет запланированной тренировки. Шаги учитываются отдельно.")
+                Text(day.focus ?? (day.canStart ? "Разминка, силовая часть и заминка" : "Сегодня нет запланированной тренировки. Шаги учитываются отдельно."))
                     .foregroundStyle(FitnessTheme.heroText)
                     .fixedSize(horizontal: false, vertical: true)
                 if day.canStart {
@@ -158,19 +194,25 @@ private struct DayDetail: View {
                 }
             }
             if day.canStart {
+                if day.month == .second {
+                    FitnessNote("40–50 мин · Разминка 8–10 мин · Заминка 5–7 мин. Дыши свободно, работай в комфортной амплитуде с запасом сил. Отдых можно продлить.")
+                        .padding(.top, 14)
+                }
                 ForEach(blocks, id: \.self) { block in
                     FitnessSectionTitle(block)
                     FitnessCard {
                         WorkoutBlock(items: day.items.filter { $0.block == block }, exercises: store.plan.exercises)
                     }
                 }
-                FitnessNote("Рекомендованные веса взяты из расписания. Фактические результаты можно записать при выполнении.")
+                FitnessNote(day.month == .second ? "Подбирай комфортный вес. Записывай вес одной гантели." : "Рекомендованные веса взяты из расписания. Фактические результаты можно записать при выполнении.")
                     .padding(.top, 14)
                 FitnessButton("Изменить план", wide: true) { editing = true }.padding(.top, 14)
             } else {
                 FitnessSectionTitle("Активность")
                 FitnessCard {
-                    Text("Цель · \(fitnessNumber(Double(day.steps), digits: 0)) шагов").bold().padding(.bottom, 5)
+                    if let steps = day.steps {
+                        Text("Цель · \(fitnessNumber(Double(steps), digits: 0)) шагов").bold().padding(.bottom, 5)
+                    }
                     ForEach(day.items) { item in
                         FitnessNote([item.name, item.reps == "—" ? nil : item.reps, item.instruction]
                             .compactMap { $0 }.joined(separator: " · "))
@@ -209,7 +251,7 @@ private struct DayDetail: View {
             FitnessButton("Продолжить тренировку →", appearance: .primary, wide: true, action: openWorkout)
                 .accessibilityIdentifier("startWorkout")
             if active.day.id != day.id {
-                Text("В процессе · день \(active.day.id)").font(.footnote)
+                Text("В процессе · день \(active.day.number)").font(.footnote)
                     .foregroundStyle(FitnessTheme.heroText).padding(.top, 8)
                 FitnessButton("Завершить текущую", wide: true) { ending = true }.padding(.top, 8)
             }
@@ -230,13 +272,16 @@ private struct WorkoutBlock: View {
         ForEach(items) { item in
             let exercise = exercises.first { $0.id == item.exerciseID }
             HStack(spacing: 12) {
-                ExercisePicture(media: exercise?.animation)
-                    .frame(width: 76, height: 76)
-                    .clipShape(RoundedRectangle(cornerRadius: 15))
+                if let media = exercise?.animation {
+                    ExercisePicture(media: media)
+                        .frame(width: 76, height: 76)
+                        .clipShape(RoundedRectangle(cornerRadius: 15))
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.name).bold()
                     FitnessNote("\(item.sets) подх. · \(item.reps)" + (item.weight == "—" ? "" : " · \(item.plannedWeight)"))
                     if let exercise { FitnessNote(exercise.english) }
+                    if exercise?.media == nil, let instruction = item.instruction { FitnessNote(instruction) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -273,7 +318,7 @@ private struct DayEditor: View {
     private func save() {
         var updated = day
         let existing = store.all(DayOverride.self).first { $0.day.id == day.id }
-        let original = existing?.day ?? store.plan.days.first { $0.id == day.id }
+        let original = existing?.day ?? store.program.days.first { $0.id == day.id }
         for index in updated.items.indices {
             let seconds = updated.items[index].restSeconds
             if seconds != original?.items.first(where: { $0.id == updated.items[index].id })?.restSeconds {
@@ -286,7 +331,7 @@ private struct DayEditor: View {
 
 private struct WorkoutComplete: View {
     @Environment(\.fitnessTheme) private var theme
-    let day: Int
+    let day: String
     let endedEarly: Bool
     let result: WorkoutDayProgress
     let progress: () -> Void
@@ -298,7 +343,7 @@ private struct WorkoutComplete: View {
                 Text("✓").fitnessFont(75).foregroundStyle(theme.accent).accessibilityHidden(true)
                 FitnessTitle(endedEarly ? "Тренировка сохранена" : "Тренировка завершена!")
                     .multilineTextAlignment(.center).padding(.top, 16)
-                Text("День \(day) добавлен в историю").foregroundStyle(theme.softText).padding(.top, 12)
+                Text("\(day) · запись в истории").foregroundStyle(theme.softText).padding(.top, 12)
                 FitnessCard { WorkoutDayProgressView(progress: result) }
                     .padding(.top, 22)
                 FitnessButton("К прогрессу", appearance: .primary, wide: true, action: progress).padding(.top, 26)
